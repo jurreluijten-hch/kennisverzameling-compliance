@@ -1,0 +1,11 @@
+# Klantdata NIET in git: deze repository is (nog) publiek.
+# Het Excel-startregister, de masterprompt en alles wat daaruit gegenereerd wordt
+# blijft lokaal of in de projectmap.
+input/
+build/
+out/
+*.xlsx
+*.zip
+deployment/settings.json
+__pycache__/
+.DS_Store
