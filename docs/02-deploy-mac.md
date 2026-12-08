@@ -15,7 +15,7 @@ cp ~/Downloads/Cogas_Compliance_Register_2026-11-25.xlsx input/   # map input/ s
 Inloggen met pac en je omgeving vinden:
 
 ```bash
-pac auth create --tenant 15ce811e-93e1-4414-a7ad-c24f1cc446c0     # opent browser-login
+pac auth create --tenant <jouw-tenant-id>     # opent browser-login
 pac env list                                                       # noteer de Environment URL
 pac env select --environment https://JOUWORG.crm4.dynamics.com
 ```
@@ -23,7 +23,7 @@ pac env select --environment https://JOUWORG.crm4.dynamics.com
 ## Stap 1. SharePoint-site maken (portal, 2 minuten)
 
 SharePoint > *Site maken* > Teamsite, naam bijv. **CogasCompliance**. Noteer de URL, bijv.
-`https://hetconsultancyhuis.sharepoint.com/sites/CogasCompliance` (zonder `/` aan het eind).
+`https://JOUWTENANT.sharepoint.com/sites/CogasCompliance` (zonder `/` aan het eind).
 
 ## Stap 2. Solution bouwen en importeren
 
