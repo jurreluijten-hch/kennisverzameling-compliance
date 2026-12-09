@@ -358,7 +358,7 @@ def flow_daily(src, site, prompt_id):
 
     ai_ok = Seq()
     ai_ok.add("AI_teller", incr("aiCount"), after="")
-    ai_ok.add("AI_Relevantieanalyse", run_prompt(f"@{C}?['promptId']", {
+    ai_ok.add("AI_Relevantieanalyse", run_prompt(prompt_id, {
         "Titel": f"@{{{I}?['titel']}}",
         "Documenttype": f"@{{{I}?['publicatieblad']}} / @{{{I}?['type']}}",
         "Organisatie": f"@{{{I}?['organisatie']}}",
@@ -369,7 +369,7 @@ def flow_daily(src, site, prompt_id):
         "Registeroverzicht": "@{outputs('Compose_Registeroverzicht')}",
     }))
     # Enige plek die de vorm van de AI-respons kent: pas dit aan als je de actie opnieuw toevoegt.
-    ai_ok.add("Compose_AI_Tekst", compose("@{body('AI_Relevantieanalyse')?['responsev2']?['predictionOutput']?['text']}"))
+    ai_ok.add("Compose_AI_Tekst", compose("@{coalesce(body('AI_Relevantieanalyse')?['responsev2']?['predictionOutput']?['text'], string(body('AI_Relevantieanalyse')?['responsev2']?['predictionOutput']?['structuredOutput']))}"))
     ai_ok.add("Compose_AI_Json", compose("@json(trim(replace(replace(outputs('Compose_AI_Tekst'), '```json', ''), '```', '')))"))
     J = "outputs('Compose_AI_Json')"
     ai_ok.add("Compose_AI_Veilig", compose({
