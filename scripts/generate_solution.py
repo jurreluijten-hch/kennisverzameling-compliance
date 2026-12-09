@@ -449,8 +449,14 @@ def flow_daily(src, site, prompt_id):
                                          "@{outputs('Body_Niet_relevant')}", H_MERGE))
 
     match = Seq()
-    match.add("AI_budget_over", cond(
-        f"@and(less(variables('aiCount'), {C}?['aiMaxPerRun']), not(equals({C}?['promptId'], '{PLACEHOLDER_PROMPT}')))", ai_ok, ai_skip), after="")
+    if prompt_id == PLACEHOLDER_PROMPT:
+        # Zonder bestaande prompt weigert Power Automate de flow op te slaan ("missing required property
+        # 'item'"), omdat het invoerschema van de prompt niet op te halen is. Daarom bevat de flow dan
+        # helemaal geen AI-actie; opnieuw genereren met --prompt-id zet hem terug.
+        match.add("AI_budget_over", dict(ai_skip.actions["Zet_aiResult_limiet"]), after="")
+    else:
+        match.add("AI_budget_over", cond(
+            f"@less(variables('aiCount'), {C}?['aiMaxPerRun'])", ai_ok, ai_skip), after="")
     match.add("Is_relevant_volgens_AI", cond(f"@equals({A}?['relevant'], 'nee')", niet, sig),
               after={"AI_budget_over": ["Succeeded", "Failed"]})
 
