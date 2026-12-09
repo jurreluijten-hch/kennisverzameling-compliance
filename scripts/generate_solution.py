@@ -196,7 +196,7 @@ def flow_setup(lists):
     ly = Seq()
     ly.add("Body_lijst", compose({"__metadata": {"type": "SP.List"}, "BaseTemplate": 100, "Title": LT,
                                   "Description": f"@{{{L}?['description']}}", "EnableVersioning": True,
-                                  "AllowContentTypes": True}), after="")
+                                  "AllowContentTypes": True, "OnQuickLaunch": True}), after="")
     ly.add("Maak_lijst", sp("POST", "_api/web/lists", "@{outputs('Body_lijst')}"))
     ly.add("Log_lijst", append("Log", f"Lijst aangemaakt: {LT}"))
     lv.add("Lijst_bestaat_niet", cond("@equals(length(body('Get_lijst')?['value']), 0)", ly, Seq()))
