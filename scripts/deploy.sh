@@ -4,7 +4,7 @@
 #
 # Gebruik:
 #   scripts/deploy.sh --env https://ORG.crm4.dynamics.com --site https://TENANT.sharepoint.com/sites/CogasCompliance \
-#                     --mail naam@bedrijf.nl [--prompt-id GUID] [--lang 1043] [--version 1.0.0.2] [--no-import]
+#                     [--prompt-id GUID] [--lang 1043] [--version 1.0.0.2] [--no-import]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
     *) echo "Onbekende optie: $1"; exit 2;;
   esac
 done
-[[ -n "$SITE" && -n "$MAIL" ]] || { echo "--site en --mail zijn verplicht"; exit 2; }
+[[ -n "$SITE" ]] || { echo "--site is verplicht"; exit 2; }
 
 XLSX=$(ls input/*.xlsx 2>/dev/null | head -1 || true)
 if [[ -n "$XLSX" ]]; then
@@ -31,7 +31,7 @@ else
   echo "==> Geen Excel in input/: lijsten worden zonder startregister aangemaakt"
 fi
 
-ARGS=(--site "$SITE" --mail "$MAIL" --lang "$LANG_CODE" --version "$VERSION")
+ARGS=(--site "$SITE" --lang "$LANG_CODE" --version "$VERSION")
 [[ -n "$PROMPT" ]] && ARGS+=(--prompt-id "$PROMPT")
 echo "==> Solution genereren"
 python3 scripts/generate_solution.py "${ARGS[@]}"

@@ -128,7 +128,8 @@
         {"name": "Foutmelding", "displayName": "Foutmelding", "type": "Note"}
       ],
       "views": [
-        {"title": "Status", "query": "<OrderBy><FieldRef Name='Title'/></OrderBy>", "fields": ["Title", "Bronnaam", "Implementatiestatus", "LaatsteStatus", "LaatsteSucces", "AantalOpgehaald", "AantalNieuw", "AantalSignalen", "RisicoBijUitval"]}
+        {"title": "Status", "query": "<OrderBy><FieldRef Name='Title'/></OrderBy>", "fields": ["Title", "Bronnaam", "Implementatiestatus", "LaatsteStatus", "LaatsteSucces", "AantalOpgehaald", "AantalNieuw", "AantalSignalen", "RisicoBijUitval"]},
+        {"title": "Bronstoringen", "query": "<Where><And><Eq><FieldRef Name='Implementatiestatus'/><Value Type='Choice'>Technisch aangesloten (MVP)</Value></Eq><Neq><FieldRef Name='LaatsteStatus'/><Value Type='Choice'>OK</Value></Neq></And></Where><OrderBy><FieldRef Name='Title'/></OrderBy>", "fields": ["Title", "Bronnaam", "LaatsteStatus", "LaatsteRun", "LaatsteSucces", "Foutmelding"]}
       ]
     },
     {
@@ -151,6 +152,7 @@
       ],
       "views": [
         {"title": "Bronruns", "query": "<Where><Eq><FieldRef Name='ObjectType'/><Value Type='Choice'>Bronrun</Value></Eq></Where><OrderBy><FieldRef Name='Tijdstip' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Tijdstip", "Status", "ObjectId", "NieuweWaarde", "Reden"]},
+        {"title": "Weekrapportages", "query": "<Where><Eq><FieldRef Name='ObjectType'/><Value Type='Choice'>Rapportage</Value></Eq></Where><OrderBy><FieldRef Name='Tijdstip' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Tijdstip", "Status", "NieuweWaarde", "Reden"]},
         {"title": "Fouten en waarschuwingen", "query": "<Where><Neq><FieldRef Name='Status'/><Value Type='Choice'>OK</Value></Neq></Where><OrderBy><FieldRef Name='Tijdstip' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Tijdstip", "ObjectType", "Status", "Reden", "FlowRunId"]}
       ]
     }

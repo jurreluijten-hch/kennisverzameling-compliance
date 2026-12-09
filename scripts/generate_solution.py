@@ -14,7 +14,10 @@ Uitvoer: build/solution/            uitgepakte solution (Other/, Workflows/) voo
 Flows in de solution (alle drie geïmporteerd als UIT):
     CCM - 0 Setup SharePoint-lijsten     handmatige trigger, maakt lijsten/kolommen/views + seed
     CCM - 1 Dagelijkse bronmonitor       werkdagen 08:00, KOOP SRU -> dedup -> AI -> signalen
-    CCM - 2 Wekelijkse rapportage        vrijdag 15:00, e-mail weekoverzicht + dekking
+    CCM - 2 Wekelijkse rapportage        vrijdag 15:00, weekoverzicht + dekking als item in de auditlog
+
+Geen e-mail: gebruikers werken in SharePoint met views (Te beoordelen, AI kritiek of hoog, Bronstatus,
+Fouten en waarschuwingen, Weekrapportages). Alleen SharePoint en Dataverse (AI-prompt) zijn nodig.
 """
 import argparse
 import json
@@ -24,7 +27,7 @@ import uuid
 import zipfile
 from xml.sax.saxutils import escape, quoteattr
 
-from flowlib import (H_MERGE, Seq, append, compose, cond, definition, flow_file, foreach, incr, init_var, mail,
+from flowlib import (H_MERGE, Seq, append, compose, cond, definition, flow_file, foreach, incr, init_var,
                      run_prompt, scope, set_var, sp, terminate)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -37,12 +40,10 @@ PREFIX = "ccm"
 
 CONN = {
     "shared_sharepointonline": f"{PREFIX}_sharedsharepointonline_ccm",
-    "shared_office365": f"{PREFIX}_sharedoffice365_ccm",
     "shared_commondataserviceforapps": f"{PREFIX}_sharedcommondataserviceforapps_ccm",
 }
 CONN_DISPLAY = {
     "shared_sharepointonline": "CCM SharePoint",
-    "shared_office365": "CCM Office 365 Outlook",
     "shared_commondataserviceforapps": "CCM Dataverse (AI Builder-prompt)",
 }
 
@@ -242,7 +243,7 @@ def pick(base, path, mode="first"):
     return f"{fn}({as_array(p)})?['$']"
 
 
-def flow_daily(src, site, mailto, prompt_id):
+def flow_daily(src, site, prompt_id):
     trig = {"Werkdagen_0800": {"type": "Recurrence", "recurrence": {
         "frequency": "Week", "interval": 1, "timeZone": "W. Europe Standard Time",
         "schedule": {"weekDays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "hours": ["8"], "minutes": [0]}}}}
@@ -251,7 +252,6 @@ def flow_daily(src, site, mailto, prompt_id):
     m = Seq()
     m.add("Config", compose({
         "siteUrl": site,
-        "mailTo": mailto,
         "promptId": prompt_id,
         "bronId": src["bronId"],
         "endpoint": src["endpoint"],
@@ -317,17 +317,10 @@ def flow_daily(src, site, mailto, prompt_id):
 
     # ---- foutpad
     fail = Seq()
-    fail.add("Mail_Bronuitval", mail(f"@{{{C}?['mailTo']}}",
-                                     "[Cogas wetgevingsradar][BRONUITVAL] KOOP SRU @{formatDateTime(utcNow(), 'yyyy-MM-dd')}",
-                                     "<p><b>De verplichte broncontrole is niet (volledig) gelukt.</b> Er mag NIET worden aangenomen dat er geen wijzigingen zijn.</p>"
-                                     "<p>Bron: @{" + C + "?['bronId']} (@{" + C + "?['endpoint']})<br>Fout: @{outputs('Compose_Ophaalfout')}<br>"
-                                     "Exacte query: <code>@{outputs('Compose_CQL')}</code><br>Pagina's: @{variables('pageCount')}, records: @{length(variables('records'))}<br>"
-                                     "Flow-run: " + RUN_ID + "</p><p>Herstel: los de oorzaak op en start de flow handmatig opnieuw; de 30-dagen-overlap vult de gemiste periode aan.</p>",
-                                     "High"), after="")
     fail.add("Body_Bron_Fout", compose({"__metadata": {"type": "@{body('Info_Bronnen')?['ListItemEntityTypeFullName']}"},
                                         "LaatsteRun": "@{utcNow()}", "LaatsteStatus": "FOUT",
                                         "LaatsteQuery": "@{outputs('Compose_CQL')}",
-                                        "Foutmelding": "@{outputs('Compose_Ophaalfout')}"}))
+                                        "Foutmelding": "@{outputs('Compose_Ophaalfout')}"}), after="")
     fail.add("Update_Bron_Fout", sp("POST", f"_api/web/lists/GetByTitle('{L_BRON}')/items(@{{first(body('Get_Bronrecord')?['value'])?['Id']}})",
                                     "@{outputs('Body_Bron_Fout')}", H_MERGE))
     fail.add("Body_Audit_Fout", compose({
@@ -339,7 +332,7 @@ def flow_daily(src, site, mailto, prompt_id):
         "Details": "@{string(json(concat('{\"pages\":', string(variables('pageCount')), ',\"records\":', string(length(variables('records'))), '}')))}"},
     ), after={"Update_Bron_Fout": ["Succeeded", "Failed"]})
     fail.add("Schrijf_Audit_Fout", sp("POST", f"_api/web/lists/GetByTitle('{L_AUDIT}')/items", "@{outputs('Body_Audit_Fout')}"))
-    fail.add("Stop_met_fout", terminate("Failed", "Broncontrole mislukt; BRONUITVAL-mail verstuurd."),
+    fail.add("Stop_met_fout", terminate("Failed", "Broncontrole mislukt; zie Cogas_Bronnen_Dekking en de auditlog (FOUT)."),
              after={"Schrijf_Audit_Fout": ["Succeeded", "Failed"]})
 
     # ---- verwerking per publicatie
@@ -447,17 +440,6 @@ def flow_daily(src, site, mailto, prompt_id):
         "SignaalId": f"SIG-@{{{I}?['key']}}"}))
     sig.add("Koppel_Bronversie", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items(@{{body('Maak_Bronversie')?['Id']}})",
                                     "@{outputs('Body_Koppel')}", H_MERGE))
-    krit = Seq()
-    krit.add("Mail_Kritiek", mail(f"@{{{C}?['mailTo']}}",
-                                  f"[Cogas wetgevingsradar][KRITIEK] @{{take({I}?['titel'], 120)}}",
-                                  "<p><b>AI-voorstel: mogelijk kritiek signaal. Dit is GEEN juridisch oordeel; menselijke beoordeling vereist.</b></p>"
-                                  f"<p>Onderwerp: @{{{I}?['titel']}}<br>Publicatiedatum: @{{{I}?['beschikbaar']}}<br>"
-                                  f"Type: @{{{I}?['publicatieblad']}} / @{{{I}?['type']}}<br>Organisatie: @{{{I}?['organisatie']}}<br>"
-                                  f"Mogelijke entiteiten: @{{{A}?['entiteiten']}}<br>Mogelijke verplichtingen: @{{{A}?['verplichtingen']}}<br>"
-                                  f"AI-samenvatting: @{{{A}?['samenvatting']}}<br>AI-motivatie: @{{{A}?['motivatie']}}<br>"
-                                  f"Officiële bron: <a href=\"@{{{I}?['url']}}\">@{{{I}?['url']}}</a><br>Signaal-ID: SIG-@{{{I}?['key']}}</p>"
-                                  "<p>Beoordeel in de SharePoint-lijst Cogas_Wetgeving_Signalen, view 'Te beoordelen'.</p>", "High"), after="")
-    sig.add("Is_kritiek", cond(f"@equals({A}?['impact'], 'Kritiek')", krit, Seq()))
 
     niet = Seq()
     niet.add("Body_Niet_relevant", compose({
@@ -537,31 +519,37 @@ def flow_daily(src, site, mailto, prompt_id):
     m.add("Ophalen_gelukt", cond("@empty(outputs('Compose_Ophaalfout'))", ok, fail))
 
     catch = Seq()
-    catch.add("Mail_Flowfout", mail(f"@{{{C}?['mailTo']}}",
-                                    "[Cogas wetgevingsradar][BRONUITVAL] Verwerking mislukt @{formatDateTime(utcNow(), 'yyyy-MM-dd')}",
-                                    "<p><b>De dagelijkse bronmonitor is tijdens de verwerking vastgelopen.</b> De dekking van vandaag is onzeker.</p>"
-                                    "<p>Flow-run: " + RUN_ID + "<br>Opgehaald: @{length(variables('records'))}, nieuw verwerkt: @{variables('countNew')}.</p>"
-                                    "<p>Herstel: bekijk de run in Power Automate, los de oorzaak op en start opnieuw. Reeds verwerkte publicaties worden niet dubbel aangemaakt.</p>",
-                                    "High"), after="")
-    catch.add("Stop_flowfout", terminate("Failed", "Verwerking mislukt; BRONUITVAL-mail verstuurd."))
+    catch.add("Body_Bron_Flowfout", compose({"__metadata": {"type": "@{body('Info_Bronnen')?['ListItemEntityTypeFullName']}"},
+                                             "LaatsteRun": "@{utcNow()}", "LaatsteStatus": "FOUT",
+                                             "Foutmelding": "Verwerking vastgelopen in run " + RUN_ID + "; dekking van vandaag onzeker. Opgehaald: @{length(variables('records'))}, nieuw verwerkt: @{variables('countNew')}."}), after="")
+    catch.add("Update_Bron_Flowfout", sp("POST", f"_api/web/lists/GetByTitle('{L_BRON}')/items(@{{first(body('Get_Bronrecord')?['value'])?['Id']}})",
+                                         "@{outputs('Body_Bron_Flowfout')}", H_MERGE))
+    catch.add("Body_Audit_Flowfout", compose({
+        "__metadata": {"type": "@{body('Info_Auditlog')?['ListItemEntityTypeFullName']}"},
+        "Title": "Bronrun @{" + C + "?['bronId']} FOUT (verwerking)", "Tijdstip": "@{utcNow()}", "ActorType": "Flow",
+        "Actor": "CCM - 1 Dagelijkse bronmonitor", "ObjectType": "Bronrun", "ObjectId": "@{" + C + "?['bronId']}",
+        "Status": "FOUT", "Reden": "Verwerking vastgelopen; dekking van vandaag onzeker. Start de flow opnieuw: verwerkte publicaties komen niet dubbel.",
+        "FlowRunId": RUN_ID}), after={"Update_Bron_Flowfout": ["Succeeded", "Failed"]})
+    catch.add("Schrijf_Audit_Flowfout", sp("POST", f"_api/web/lists/GetByTitle('{L_AUDIT}')/items", "@{outputs('Body_Audit_Flowfout')}"))
+    catch.add("Stop_flowfout", terminate("Failed", "Verwerking mislukt; zie de auditlog (FOUT)."),
+              after={"Schrijf_Audit_Flowfout": ["Succeeded", "Failed"]})
     m.add("Bij_onverwachte_fout", scope(catch), after={"Ophalen_gelukt": ["Failed", "TimedOut"]})
 
     return flow_file(definition(trig, m.actions), {
         "shared_sharepointonline": CONN["shared_sharepointonline"],
-        "shared_office365": CONN["shared_office365"],
         "shared_commondataserviceforapps": CONN["shared_commondataserviceforapps"],
     })
 
 
 # --------------------------------------------------------------------------- Flow 2: wekelijks
 
-def flow_weekly(src, site, mailto):
+def flow_weekly(src, site):
     trig = {"Vrijdag_1500": {"type": "Recurrence", "recurrence": {
         "frequency": "Week", "interval": 1, "timeZone": "W. Europe Standard Time",
         "schedule": {"weekDays": ["Friday"], "hours": ["15"], "minutes": [0]}}}}
     C = "outputs('Config')"
     m = Seq()
-    m.add("Config", compose({"siteUrl": site, "mailTo": mailto, "bronId": src["bronId"]}), after="")
+    m.add("Config", compose({"siteUrl": site, "bronId": src["bronId"]}), after="")
     m.add("Compose_Sinds", compose("@{formatDateTime(addDays(utcNow(), -7), 'yyyy-MM-ddTHH:mm:ssZ')}"))
     S = "@{outputs('Compose_Sinds')}"
     m.add("Get_Signalen_week", sp("GET", f"_api/web/lists/GetByTitle('{L_SIGN}')/items?$filter=Created ge datetime'{S}'&$select=Title,Onderwerp,AI_Relevant,AI_Impact,Beoordelingsstatus,BronUrl&$orderby=Created desc&$top=500"))
@@ -572,49 +560,19 @@ def flow_weekly(src, site, mailto):
     m.add("Filter_Runs_niet_OK", {"type": "Query", "inputs": {"from": "@body('Get_Runs_week')?['value']", "where": "@not(equals(item()?['Status'], 'OK'))"}})
     m.add("Filter_Open_kritiek_hoog", {"type": "Query", "inputs": {"from": "@body('Get_Open')?['value']",
                                                                    "where": "@or(equals(item()?['AI_Impact'], 'Kritiek'), equals(item()?['AI_Impact'], 'Hoog'))"}})
-    m.add("Select_Signalen", {"type": "Select", "inputs": {"from": "@body('Get_Signalen_week')?['value']", "select": {
-        "Signaal": "@item()?['Title']", "Onderwerp": "@take(string(item()?['Onderwerp']), 160)",
-        "AI-relevant": "@item()?['AI_Relevant']", "AI-impact": "@item()?['AI_Impact']",
-        "Status": "@item()?['Beoordelingsstatus']", "Bron": "@item()?['BronUrl']?['Url']"}}})
-    m.add("Tabel_Signalen", {"type": "Table", "inputs": {"from": "@body('Select_Signalen')", "format": "HTML"}})
-    m.add("Select_Beoordeeld", {"type": "Select", "inputs": {"from": "@body('Get_Beoordeeld_week')?['value']", "select": {
-        "Signaal": "@item()?['Title']", "Onderwerp": "@take(string(item()?['Onderwerp']), 160)",
-        "Impact": "@item()?['Impact']", "Besluit": "@item()?['Beoordelingsstatus']",
-        "Actiehouder": "@item()?['Actiehouder']", "Deadline": "@item()?['Deadline']"}}})
-    m.add("Tabel_Beoordeeld", {"type": "Table", "inputs": {"from": "@body('Select_Beoordeeld')", "format": "HTML"}})
-    m.add("Select_Runs", {"type": "Select", "inputs": {"from": "@body('Get_Runs_week')?['value']", "select": {
-        "Tijdstip": "@item()?['Tijdstip']", "Status": "@item()?['Status']", "Resultaat": "@item()?['NieuweWaarde']", "Periode": "@item()?['Reden']"}}})
-    m.add("Tabel_Runs", {"type": "Table", "inputs": {"from": "@body('Select_Runs')", "format": "HTML"}})
-    geen = "<p><i>Geen.</i></p>"
-    m.add("Compose_Mail", compose(
-        "<h2>Cogas wetgevingsradar - weekoverzicht</h2>"
-        "<p>Periode: @{formatDateTime(addDays(utcNow(), -7), 'yyyy-MM-dd')} t/m @{formatDateTime(utcNow(), 'yyyy-MM-dd')}</p>"
-        "<h3>Dekking</h3><p>Bronruns deze week: @{length(body('Get_Runs_week')?['value'])} (waarvan niet OK: @{length(body('Filter_Runs_niet_OK'))}). "
-        "Verwacht: 5 (werkdagen). Laatst succesvol: @{first(body('Get_Bron')?['value'])?['LaatsteSucces']}.<br>"
-        "Dekkingslabel: @{first(body('Get_Bron')?['value'])?['Dekkingslabel']}</p>"
-        "<p><b>Deze rapportage claimt geen volledigheid.</b> Alleen de hierboven genoemde bron is technisch aangesloten; overige bronnen staan in Cogas_Bronnen_Dekking.</p>"
-        "<h3>Nieuwe signalen deze week (@{length(body('Get_Signalen_week')?['value'])})</h3>"
-        f"@{{if(empty(body('Select_Signalen')), '{geen}', body('Tabel_Signalen'))}}"
-        "<h3>Werkvoorraad</h3><p>Openstaand 'Te beoordelen': @{length(body('Get_Open')?['value'])}, waarvan AI kritiek/hoog: @{length(body('Filter_Open_kritiek_hoog'))}.</p>"
-        "<h3>Deze week beoordeeld (@{length(body('Get_Beoordeeld_week')?['value'])})</h3>"
-        f"@{{if(empty(body('Select_Beoordeeld')), '{geen}', body('Tabel_Beoordeeld'))}}"
-        "<h3>Bronruns</h3>"
-        f"@{{if(empty(body('Select_Runs')), '<p><b>Geen enkele bronrun geregistreerd: dekking deze week ONBEKEND.</b></p>', body('Tabel_Runs'))}}"
-        "<p style='color:#666'>AI-uitkomsten zijn voorstellen, geen juridisch oordeel. Bron: SharePoint-lijsten Cogas_*.</p>"))
-    m.add("Mail_Weekoverzicht", mail(f"@{{{C}?['mailTo']}}",
-                                     "[Cogas wetgevingsradar]@{if(or(greater(length(body('Filter_Runs_niet_OK')), 0), less(length(body('Get_Runs_week')?['value']), 5)), '[BRONUITVAL]', '')}[WEEKOVERZICHT] t/m @{formatDateTime(utcNow(), 'yyyy-MM-dd')}",
-                                     "@{outputs('Compose_Mail')}"))
     m.add("Info_Auditlog", sp("GET", f"_api/web/lists/GetByTitle('{L_AUDIT}')?$select=ListItemEntityTypeFullName"))
     m.add("Body_Audit", compose({
         "__metadata": {"type": "@{body('Info_Auditlog')?['ListItemEntityTypeFullName']}"},
         "Title": "Weekoverzicht @{formatDateTime(utcNow(), 'yyyy-MM-dd')}", "Tijdstip": "@{utcNow()}",
         "ActorType": "Flow", "Actor": "CCM - 2 Wekelijkse rapportage", "ObjectType": "Rapportage", "ObjectId": "WEEK",
-        "Status": "OK", "NieuweWaarde": "signalen=@{length(body('Get_Signalen_week')?['value'])}; open=@{length(body('Get_Open')?['value'])}; runs=@{length(body('Get_Runs_week')?['value'])}",
-        "Reden": "Wekelijkse rapportage verstuurd naar @{" + C + "?['mailTo']}", "FlowRunId": RUN_ID}))
+        "Status": "@{if(or(greater(length(body('Filter_Runs_niet_OK')), 0), less(length(body('Get_Runs_week')?['value']), 5)), 'WAARSCHUWING', 'OK')}",
+        "NieuweWaarde": "Nieuwe signalen: @{length(body('Get_Signalen_week')?['value'])}; open te beoordelen: @{length(body('Get_Open')?['value'])} (waarvan AI kritiek/hoog: @{length(body('Filter_Open_kritiek_hoog'))}); beoordeeld deze week: @{length(body('Get_Beoordeeld_week')?['value'])}",
+        "Reden": "Periode @{formatDateTime(addDays(utcNow(), -7), 'yyyy-MM-dd')} t/m @{formatDateTime(utcNow(), 'yyyy-MM-dd')}. Bronruns: @{length(body('Get_Runs_week')?['value'])} van verwacht 5 (niet OK: @{length(body('Filter_Runs_niet_OK'))}). Laatst succesvol: @{first(body('Get_Bron')?['value'])?['LaatsteSucces']}. @{if(or(greater(length(body('Filter_Runs_niet_OK')), 0), less(length(body('Get_Runs_week')?['value']), 5)), 'LET OP: dekking deze week onvolledig, er mag niet worden aangenomen dat er geen wijzigingen zijn.', 'Dekking: alle verwachte runs OK.')} Geen volledigheidsclaim: alleen de technisch aangesloten bron is bewaakt.",
+        "Bronverwijzing": "@{first(body('Get_Bron')?['value'])?['Dekkingslabel']}",
+        "Details": "@{string(body('Get_Signalen_week')?['value'])}", "FlowRunId": RUN_ID}))
     m.add("Schrijf_Audit", sp("POST", f"_api/web/lists/GetByTitle('{L_AUDIT}')/items", "@{outputs('Body_Audit')}"))
     return flow_file(definition(trig, m.actions), {
         "shared_sharepointonline": CONN["shared_sharepointonline"],
-        "shared_office365": CONN["shared_office365"],
     })
 
 
@@ -623,7 +581,7 @@ def flow_weekly(src, site, mailto):
 FLOWS = [
     ("CCM - 0 Setup SharePoint-lijsten", "CCM0SetupSharePointlijsten", "Eenmalig: maakt de vijf SharePoint-lijsten, kolommen, views en laadt het startregister."),
     ("CCM - 1 Dagelijkse bronmonitor", "CCM1Dagelijksebronmonitor", "Werkdagen 08:00: KOOP SRU ophalen, dedupliceren, AI-relevantieanalyse, signalen aanmaken."),
-    ("CCM - 2 Wekelijkse rapportage", "CCM2Wekelijkserapportage", "Vrijdag 15:00: weekoverzicht met dekking per e-mail."),
+    ("CCM - 2 Wekelijkse rapportage", "CCM2Wekelijkserapportage", "Vrijdag 15:00: weekoverzicht met dekking als item in de auditlog (view Weekrapportages)."),
 ]
 
 
@@ -766,14 +724,14 @@ def main():
     ap.add_argument("--lang", default="1033", help="Basistaal van de Dataverse-omgeving (1033 Engels, 1043 Nederlands)")
     ap.add_argument("--version", default="1.0.0.1")
     ap.add_argument("--site", default=PLACEHOLDER_SITE, help="SharePoint-site-URL, zonder / aan het eind")
-    ap.add_argument("--mail", default=PLACEHOLDER_MAIL, help="Ontvanger(s) van meldingen, ;-gescheiden")
+    ap.add_argument("--mail", default=None, help="Genegeerd: de MVP verstuurt geen e-mail meer")
     ap.add_argument("--prompt-id", default=PLACEHOLDER_PROMPT, help="ID van de AI Builder-prompt (msdyn_aimodelid)")
     args = ap.parse_args()
 
     cfg, lists = load_schema()
     src = json.loads((ROOT / "config" / "bron-koop-sru.json").read_text(encoding="utf-8"))
     site = args.site.rstrip("/")
-    defs = [flow_setup(lists), flow_daily(src, site, args.mail, args.prompt_id), flow_weekly(src, site, args.mail)]
+    defs = [flow_setup(lists), flow_daily(src, site, args.prompt_id), flow_weekly(src, site)]
 
     out = BUILD / "solution"
     if out.exists():
@@ -800,7 +758,7 @@ def main():
 
     seeds = {l["title"]: len(l["seed"]) for l in lists}
     print(f"solution -> {out}\nzip      -> {zpath}\nseed     -> {seeds}")
-    for label, val, ph in (("site", site, PLACEHOLDER_SITE), ("mail", args.mail, PLACEHOLDER_MAIL), ("prompt-id", args.prompt_id, PLACEHOLDER_PROMPT)):
+    for label, val, ph in (("site", site, PLACEHOLDER_SITE), ("prompt-id", args.prompt_id, PLACEHOLDER_PROMPT)):
         if val == ph:
             print(f"LET OP: --{label} niet opgegeven; placeholder staat in de Config-stap van de flows.")
 

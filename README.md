@@ -12,17 +12,17 @@ complianceverplichtingen, en wekelijks rapporteert.
 ```
 KOOP SRU 2.0 (repository.overheid.nl/sru)            officiële bron, live geverifieerd 2026-12-08
     ↓  werkdagen 08:00, 30 dagen terugkijk-overlap   flow CCM - 1 (HTTP, premium)
-Ophalen met paging + retry + diagnostiek-check       fout = [BRONUITVAL]-mail, nooit "geen wijzigingen"
+Ophalen met paging + retry + diagnostiek-check       fout = bronstatus FOUT + auditregel, nooit "geen wijzigingen"
     ↓
 Dedup op publicatie-ID + versie                      lijst Cogas_Wetgeving_Bronversies (Title uniek)
     ↓
 Trefwoord-prefilter → AI Builder-prompt              prompt "CCM Relevantieanalyse", max 25/run
     ↓
-Signaal opslaan (status "Te beoordelen")             lijst Cogas_Wetgeving_Signalen, [KRITIEK]-mail
+Signaal opslaan (status "Te beoordelen")             lijst Cogas_Wetgeving_Signalen, view "AI kritiek of hoog"
     ↓
 Menselijke beoordeling + koppeling verplichting      SharePoint-views, opzoekveld naar register
     ↓
-Wekelijkse rapportage met dekking                    flow CCM - 2, vrijdag 15:00
+Wekelijkse rapportage met dekking                    flow CCM - 2, vrijdag 15:00, auditlog-view "Weekrapportages"
 ```
 
 ## Wat er in deze repository zit
@@ -60,8 +60,7 @@ python3 -m pip install --user openpyxl
 cp ~/Downloads/Cogas_Compliance_Register_2026-11-25.xlsx input/
 pac auth create --tenant <tenant-id>
 scripts/deploy.sh --env https://ORG.crm4.dynamics.com \
-                  --site https://TENANT.sharepoint.com/sites/CogasCompliance \
-                  --mail naam@bedrijf.nl
+                  --site https://TENANT.sharepoint.com/sites/CogasCompliance
 ```
 
 Daarna in de portal: connection references koppelen, setup-flow draaien, prompt maken, flows aanzetten.

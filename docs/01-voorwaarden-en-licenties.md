@@ -10,8 +10,8 @@ Status per 2026-12-08. Controleer licentie-informatie altijd zelf in het Microso
 | V2 | **Power Automate Premium** (of een trial/pay-as-you-go-omgeving) voor jouw account | De KOOP-bron is een REST/SRU-API. De actie **HTTP** is een premium-connector. Er bestaat geen officiële RSS-feed die we met de standaard RSS-connector kunnen gebruiken (zie docs/06). | Open de flow na import: staat er een "Premium"-label en mag je opslaan/aanzetten? Zo niet: start een Power Automate Premium-trial of vraag een licentie aan. |
 | V3 | **AI Builder-capaciteit**: AI Builder-credits of **Copilot Credits** in de omgeving | De actie *Run a prompt* verbruikt credits. Microsoft stopt met nieuwe AI Builder-credits; per 1-11-2026 lopen seeded credits/add-ons af en wordt teruggevallen op Copilot Credits. Zonder beide wordt de actie geblokkeerd. | Vraag de Power Platform-beheerder om Copilot Credits (prepaid of pay-as-you-go) aan de omgeving toe te wijzen. Of je M365 Copilot-licentie prompts in flows dekt, is niet bevestigd: test het. |
 | V4 | Een **SharePoint-site** waar jij eigenaar van bent | De vijf lijsten | Maak een teamsite of communicatiesite, bijv. `/sites/CogasCompliance`. |
-| V5 | Office 365 Outlook-mailbox | Meldingen en weekrapport | Je eigen mailbox volstaat voor de MVP. Bij Cogas later een gedeelde/service-mailbox. |
-| V6 | **DLP-beleid** staat HTTP + SharePoint + Office 365 Outlook + Dataverse samen toe | DLP kan HTTP blokkeren of scheiden van "business data" | Bij een foutmelding over DLP bij het aanzetten: beheerder vragen. |
+| V5 | (vervallen) | De MVP verstuurt geen e-mail; gebruikers werken in SharePoint-views | - |
+| V6 | **DLP-beleid** staat HTTP + SharePoint + Dataverse samen toe | DLP kan HTTP blokkeren of scheiden van "business data" | Bij een foutmelding over DLP bij het aanzetten: beheerder vragen. |
 | V7 | `pac` CLI (je hebt 2.16.1) en `python3` met `openpyxl` | Bouwen en importeren | `python3 -m pip install --user openpyxl` |
 
 ## Wat bewust níet nodig is
@@ -32,5 +32,5 @@ Status per 2026-12-08. Controleer licentie-informatie altijd zelf in het Microso
 ## Bij de overstap naar de Cogas-tenant
 
 - Zelfde stappen, met een **serviceaccount** als eigenaar van flows en connecties (masterprompt: beheerd serviceaccount, least privilege).
-- Ontvanger wordt het adres dat Cogas aanwijst (`--mail`). Eerst een echte testmail versturen en het message-ID vastleggen (acceptatietest T10).
+- Geen e-mail: meldingen staan als status in SharePoint (views *Te beoordelen*, *AI kritiek of hoog*, *Bronstoringen*, *Weekrapportages*).
 - Exporteer bij de overstap de solution als **managed** uit jouw omgeving en importeer die in Cogas, of draai `scripts/deploy.sh` opnieuw tegen de Cogas-omgeving.

@@ -145,6 +145,7 @@ Bronnenregister en dekking: welke bronnen bestaan, welke technisch zijn aangeslo
 Views:
 
 - **Status**: kolommen Title, Bronnaam, Implementatiestatus, LaatsteStatus, LaatsteSucces, AantalOpgehaald, AantalNieuw, AantalSignalen, RisicoBijUitval. CAML: `<OrderBy><FieldRef Name='Title'/></OrderBy>`
+- **Bronstoringen**: kolommen Title, Bronnaam, LaatsteStatus, LaatsteRun, LaatsteSucces, Foutmelding. CAML: `<Where><And><Eq><FieldRef Name='Implementatiestatus'/><Value Type='Choice'>Technisch aangesloten (MVP)</Value></Eq><Neq><FieldRef Name='LaatsteStatus'/><Value Type='Choice'>OK</Value></Neq></And></Where><OrderBy><FieldRef Name='Title'/></OrderBy>`
 
 ## Cogas_Compliance_Auditlog
 
@@ -170,4 +171,5 @@ Auditlog: bronruns, AI-acties, setup en rapportages. Alleen flows schrijven hier
 Views:
 
 - **Bronruns**: kolommen Title, Tijdstip, Status, ObjectId, NieuweWaarde, Reden. CAML: `<Where><Eq><FieldRef Name='ObjectType'/><Value Type='Choice'>Bronrun</Value></Eq></Where><OrderBy><FieldRef Name='Tijdstip' Ascending='FALSE'/></OrderBy>`
+- **Weekrapportages**: kolommen Title, Tijdstip, Status, NieuweWaarde, Reden. CAML: `<Where><Eq><FieldRef Name='ObjectType'/><Value Type='Choice'>Rapportage</Value></Eq></Where><OrderBy><FieldRef Name='Tijdstip' Ascending='FALSE'/></OrderBy>`
 - **Fouten en waarschuwingen**: kolommen Title, Tijdstip, ObjectType, Status, Reden, FlowRunId. CAML: `<Where><Neq><FieldRef Name='Status'/><Value Type='Choice'>OK</Value></Neq></Where><OrderBy><FieldRef Name='Tijdstip' Ascending='FALSE'/></OrderBy>`

@@ -31,13 +31,12 @@ SharePoint > *Site maken* > Teamsite, naam bijv. **CogasCompliance**. Noteer de 
 chmod +x scripts/deploy.sh
 scripts/deploy.sh \
   --env  https://JOUWORG.crm4.dynamics.com \
-  --site https://JOUWTENANT.sharepoint.com/sites/CogasCompliance \
-  --mail jouw.naam@jouwbedrijf.nl
+  --site https://JOUWTENANT.sharepoint.com/sites/CogasCompliance
 ```
 
 Het script:
 1. leest het Excel-startregister (`build/seed/`),
-2. genereert de solution (`build/solution/`) met jouw site en mailadres in de Config-stappen,
+2. genereert de solution (`build/solution/`) met jouw site in de Config-stappen,
 3. valideert de bestanden statisch,
 4. pakt in met `pac solution pack` (valt terug op de Python-zip als dat faalt),
 5. importeert met `pac solution import`.
@@ -46,12 +45,11 @@ Alle drie flows komen **uitgeschakeld** binnen. Dat is bewust.
 
 ## Stap 3. Connection references koppelen (portal)
 
-make.powerautomate.com > *Solutions* > **Cogas Compliance MVP** > *Connection references*. Open er drie en kies/maak een connectie met jouw account:
+make.powerautomate.com > *Solutions* > **Cogas Compliance MVP** > *Connection references*. Open er twee en kies/maak een connectie met jouw account:
 
 | Connection reference | Connector |
 |---|---|
 | CCM SharePoint | SharePoint |
-| CCM Office 365 Outlook | Office 365 Outlook |
 | CCM Dataverse (AI Builder-prompt) | Microsoft Dataverse |
 
 (Automatisch kan ook: `pac solution create-settings --solution-zip build/CogasComplianceMVP_pac.zip --settings-file deployment/settings.json`, vul de `ConnectionId`'s in (te vinden met `pac connection list`) en draai het deploy-script opnieuw. Voor de eerste keer is de portal sneller.)
@@ -72,7 +70,7 @@ Lukt de setup-flow helemaal niet? Maak de lijsten handmatig volgens `docs/04-sha
 Volg `docs/03-ai-prompt-inrichten.md`. Je eindigt met een **prompt-ID** (GUID). Bouw en importeer daarna opnieuw met dat ID (versienummer ophogen):
 
 ```bash
-scripts/deploy.sh --env ... --site ... --mail ... --prompt-id <GUID> --version 1.0.0.2
+scripts/deploy.sh --env ... --site ... --prompt-id <GUID> --version 1.0.0.2
 ```
 
 (Of: open de flow *CCM - 1* en vervang in de stap **Config** de waarde `promptId`.)
@@ -85,7 +83,7 @@ Zolang het prompt-ID op `00000000-...` staat, slaat de flow de AI-stap over en m
    - Eerste run: ~390 publicaties over 30 dagen, ~60 trefwoordmatches, maximaal 25 AI-aanroepen (instelbaar in `config/bron-koop-sru.json` > `aiMaxPerRun`). Duur: ca. 10-20 minuten.
    - Controleer: `Cogas_Wetgeving_Bronversies` gevuld, signalen in `Cogas_Wetgeving_Signalen` view *Te beoordelen*, bronrecord `BRON-KOOP-SRU` op status OK, regel in auditlog.
    - Draai direct nog een keer: er mogen **geen** nieuwe signalen of bronversies bijkomen (dedup-test).
-2. **CCM - 2 Wekelijkse rapportage**: *Turn on*, *Run*. Controleer de mail.
+2. **CCM - 2 Wekelijkse rapportage**: *Turn on*, *Run*. Controleer in `Cogas_Compliance_Auditlog` de view *Weekrapportages*.
 
 ## Stap 7. Werken met de MVP (beoordelaar)
 
