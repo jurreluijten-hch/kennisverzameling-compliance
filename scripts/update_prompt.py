@@ -69,6 +69,10 @@ def main():
             raise SystemExit(f"Invoervelden ontbreken in de prompt: {sorted(missing)}")
         cfg["prompt"] = segs
         cfg["definitions"]["output"]["jsonExamples"] = [example]
+        # Het uitvoerschema moet dezelfde sleutels hebben als het voorbeeld, anders blijven oude velden gevraagd.
+        tmap = {str: "string", bool: "boolean", list: "array", int: "number", float: "number", dict: "object"}
+        cfg["definitions"]["output"]["jsonSchema"] = {"type": "object",
+                                                      "properties": {k: {"type": tmap[type(v)]} for k, v in example.items()}}
         count += 1
         return "<msdyn_customconfiguration>" + html.escape(json.dumps(cfg, ensure_ascii=False), quote=False) + "</msdyn_customconfiguration>"
 

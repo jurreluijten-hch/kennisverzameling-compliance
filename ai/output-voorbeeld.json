@@ -1,6 +1,5 @@
 {
   "relevant": "ja",
-  "toepasselijkheid": "voorwaardelijk",
   "impact": "Hoog",
   "domein": "Milieu",
   "wijzigingstype": "Gewijzigd",
@@ -10,6 +9,5 @@
   "voorgestelde_verplichtingen": [],
   "samenvatting": "Verzamelbesluit dat het Mijnbouwbesluit en het Besluit gefluoreerde broeikasgassen en ozonlaagafbrekende stoffen wijzigt.",
   "motivatie": "Regel A: wijziging regels gefluoreerde broeikasgassen raakt SF6 in schakelinstallaties van de netbeheerder. Omvang pas vast te stellen met de volledige tekst.",
-  "betrouwbaarheid": "Middel",
-  "juridisch_onderzoek_vereist": true
+  "juridisch_checken": true
 }

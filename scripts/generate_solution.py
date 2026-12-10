@@ -132,7 +132,11 @@ def load_schema():
             "titleDisplayName": l["titleDisplayName"],
             "fields": [{"name": f["name"], "schemaXml": field_xml(f),
                         # 24 = interne naam + standaardweergave; 8 = alleen interne naam (veld niet in "Alle items")
-                        "options": 8 if f.get("hideInDefaultView") else 24} for f in l["fields"]],
+                        "options": 8 if f.get("hideInDefaultView") else 24,
+                        # bestaande velden: weergavenaam en keuzes bijwerken (interne naam blijft)
+                        "update": ({"__metadata": {"type": "SP.FieldChoice"}, "Title": f["displayName"],
+                                    "Choices": {"results": f["choices"]}} if f["type"] == "Choice"
+                                   else {"__metadata": {"type": "SP.Field"}, "Title": f["displayName"]})} for f in l["fields"]],
             "defaultViewFields": ["LinkTitle"] + [f["name"] for f in l["fields"] if not f.get("hideInDefaultView")],
             "views": [{"title": v["title"], "query": v["query"],
                        "fields": ["LinkTitle" if x == "Title" else x for x in v["fields"]]} for v in l["views"]],
@@ -170,7 +174,12 @@ def flow_setup(lists):
         "Options": "@items('Per_veld')?['options']"}}), after="")
     fy.add("Maak_veld", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/fields/CreateFieldAsXml", "@{outputs('Body_veld')}"))
     fy.add("Log_veld", append("Log", f"Kolom aangemaakt: {LT}.@{{items('Per_veld')?['name']}}"))
-    fv.add("Veld_bestaat_niet", cond("@equals(length(body('Get_veld')?['value']), 0)", fy, Seq()))
+    fn = Seq()
+    fn.add("Werk_veld_bij", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/fields/getbyinternalnameortitle('@{{items('Per_veld')?['name']}}')",
+                               "@{items('Per_veld')?['update']}", H_MERGE), after="")
+    fn.add("Log_veld_niet_bijgewerkt", append("Log", f"LET OP: kolom niet bijgewerkt: {LT}.@{{items('Per_veld')?['name']}}"),
+           after={"Werk_veld_bij": ["Failed", "TimedOut"]})
+    fv.add("Veld_bestaat_niet", cond("@equals(length(body('Get_veld')?['value']), 0)", fy, fn))
 
     # -- per view (aanmaken als hij ontbreekt; kolommen en volgorde altijd gelijkzetten met config/lists.json)
     VID = "first(body('Get_view_id')?['value'])?['Id']"
@@ -388,30 +397,28 @@ def flow_daily(src, site, prompt_id):
     J = "outputs('Compose_AI_Json')"
     ai_ok.add("Compose_AI_Veilig", compose({
         "status": "AI-voorstel",
-        "relevant": f"@{{if(contains(createArray('ja','onzeker','nee'), toLower(string({J}?['relevant']))), toLower(string({J}?['relevant'])), 'onzeker')}}",
-        "toepasselijkheid": f"@{{if(contains(createArray('voorwaardelijk','niet relevant','onbekend'), toLower(string({J}?['toepasselijkheid']))), toLower(string({J}?['toepasselijkheid'])), 'onbekend')}}",
+        "relevant": f"@{{if(contains(createArray('ja','voorwaardelijk','onzeker','nee'), toLower(string({J}?['relevant']))), toLower(string({J}?['relevant'])), 'onzeker')}}",
         "impact": f"@{{if(contains(createArray('Kritiek','Hoog','Middel','Laag','Onbekend'), string({J}?['impact'])), string({J}?['impact']), 'Onbekend')}}",
-        "betrouwbaarheid": f"@{{if(contains(createArray('Hoog','Middel','Laag'), string({J}?['betrouwbaarheid'])), string({J}?['betrouwbaarheid']), 'Laag')}}",
         "domein": f"@{{take(string(coalesce({J}?['domein'], '')), 250)}}",
         "wijzigingstype": f"@{{take(string(coalesce({J}?['wijzigingstype'], '')), 250)}}",
         "entiteiten": f"@{{join(coalesce({J}?['entiteiten'], json('[]')), '; ')}}",
         "verplichtingen": f"@{{take(join(coalesce({J}?['voorgestelde_verplichtingen'], json('[]')), '; '), 250)}}",
         "samenvatting": f"@{{coalesce({J}?['samenvatting'], '')}}",
         "motivatie": f"@{{coalesce({J}?['motivatie'], '')}}",
-        "onderzoek": f"@not(equals({J}?['juridisch_onderzoek_vereist'], false))",
+        "onderzoek": f"@not(equals({J}?['juridisch_checken'], false))",
         "ruw": "@{outputs('Compose_AI_Tekst')}",
     }))
     ai_ok.add("Zet_aiResult", set_var("aiResult", "@outputs('Compose_AI_Veilig')"))
     ai_ok.add("AI_fout_teller", incr("aiFail"), after={"Compose_AI_Veilig": ["Failed", "Skipped", "TimedOut"]})
     ai_ok.add("Zet_aiResult_fout", set_var("aiResult", {
-        "status": "AI mislukt - handmatig beoordelen", "relevant": "onzeker", "toepasselijkheid": "onbekend",
-        "impact": "Onbekend", "betrouwbaarheid": "n.v.t.", "domein": "", "wijzigingstype": "", "entiteiten": "",
+        "status": "AI mislukt - handmatig beoordelen", "relevant": "onzeker",
+        "impact": "Onbekend", "domein": "", "wijzigingstype": "", "entiteiten": "",
         "verplichtingen": "", "samenvatting": "", "motivatie": "AI-analyse mislukt; beoordeel handmatig.",
         "onderzoek": True, "ruw": "@{take(string(coalesce(body('AI_Relevantieanalyse'), outputs('Compose_AI_Tekst'), '')), 2000)}"}))
     ai_skip = Seq()
     ai_skip.add("Zet_aiResult_limiet", set_var("aiResult", {
-        "status": "Niet geanalyseerd (AI-limiet)", "relevant": "onzeker", "toepasselijkheid": "onbekend",
-        "impact": "Onbekend", "betrouwbaarheid": "n.v.t.", "domein": "", "wijzigingstype": "", "entiteiten": "",
+        "status": "Niet geanalyseerd (AI-limiet)", "relevant": "onzeker",
+        "impact": "Onbekend", "domein": "", "wijzigingstype": "", "entiteiten": "",
         "verplichtingen": "", "samenvatting": "", "motivatie": "AI-plafond per run bereikt of geen prompt-ID ingesteld.",
         "onderzoek": True, "ruw": ""}), after="")
 
@@ -428,9 +435,7 @@ def flow_daily(src, site, prompt_id):
         "Detectiedatum": "@{utcNow()}",
         "BronUrl": {"__metadata": {"type": "SP.FieldUrlValue"}, "Url": f"@{{{I}?['url']}}", "Description": f"@{{{I}?['id']}}"},
         "AI_Relevant": f"@{{{A}?['relevant']}}",
-        "AI_Toepasselijkheid": f"@{{{A}?['toepasselijkheid']}}",
         "AI_Impact": f"@{{{A}?['impact']}}",
-        "AI_Betrouwbaarheid": f"@{{{A}?['betrouwbaarheid']}}",
         "AI_Domein": f"@{{{A}?['domein']}}",
         "AI_Wijzigingstype": f"@{{{A}?['wijzigingstype']}}",
         "AI_Entiteiten": f"@{{{A}?['entiteiten']}}",
