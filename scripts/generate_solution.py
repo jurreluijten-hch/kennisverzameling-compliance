@@ -471,9 +471,19 @@ def flow_daily(src, site, prompt_id):
         "SignaalId": "@{first(body('Get_Signaal_besluit')?['value'])?['Title']}"}), after="")
     bijlage.add("Koppel_aan_bestaand_signaal", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items(@{{body('Maak_Bronversie')?['Id']}})",
                                                   "@{outputs('Body_Koppel_bestaand')}", H_MERGE))
+    # Is een ander deel van hetzelfde besluit al door de AI als niet relevant beoordeeld? Dan geen nieuwe AI-aanroep.
+    al_nee = Seq()
+    al_nee.add("Body_Zelfde_besluit_nee", compose({
+        "__metadata": {"type": "@{body('Info_Bronversies')?['ListItemEntityTypeFullName']}"},
+        "AI_Oordeel": "nee: zelfde besluit als @{first(body('Get_Besluit_nee')?['value'])?['Title']}"}), after="")
+    al_nee.add("Markeer_zelfde_besluit_nee", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items(@{{body('Maak_Bronversie')?['Id']}})",
+                                                "@{outputs('Body_Zelfde_besluit_nee')}", H_MERGE))
+    nieuw_besluit = Seq()
+    nieuw_besluit.add("Get_Besluit_nee", sp("GET", f"_api/web/lists/GetByTitle('{L_VERS}')/items?$filter=(startswith(Title, '@{{{I}?['basisId']}}_') or startswith(Title, '@{{{I}?['basisId']}}-b')) and startswith(AI_Oordeel, 'nee')&$select=Id,Title&$top=1"), after="")
+    nieuw_besluit.add("Besluit_nog_niet_afgewezen", cond("@equals(length(body('Get_Besluit_nee')?['value']), 0)", analyse, al_nee))
     match = Seq()
     match.add("Get_Signaal_besluit", sp("GET", f"_api/web/lists/GetByTitle('{L_SIGN}')/items?$filter=PublicatieId eq '@{{{I}?['basisId']}}'&$select=Id,Title&$top=1"), after="")
-    match.add("Nog_geen_signaal", cond("@equals(length(body('Get_Signaal_besluit')?['value']), 0)", analyse, bijlage))
+    match.add("Nog_geen_signaal", cond("@equals(length(body('Get_Signaal_besluit')?['value']), 0)", nieuw_besluit, bijlage))
 
     new = Seq()
     new.add("Nieuw_teller", incr("countNew"), after="")

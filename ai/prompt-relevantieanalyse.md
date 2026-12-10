@@ -65,6 +65,8 @@ BESLISREGELS VOOR "relevant" (pas ze in deze volgorde toe)
 A. "ja" als de titel of onderwerpen een regeling noemen die in het register staat, of als de publicatie gaat over: Energiewet, netcodes, ACM-codes of tarieven voor netbeheerders, gas- of elektriciteitsnetten, aansluitingen, netcongestie, warmte(net)/Wet collectieve warmte, waterstof in netten, F-gassen/SF6, methaanemissies, graafwerk/WIBON/kabels en leidingen, bodemkwaliteit/grondverzet, Omgevingswet-regels (Bal, Bkl, Omgevingsregeling) over activiteiten die netbeheer of infrastructuur raken, arbeidsomstandigheden/arbeidstijden, AVG/persoonsgegevens voor werkgevers, cyberbeveiliging/NIS2/Cyberbeveiligingswet, Wwke/weerbaarheid kritieke entiteiten, aanbesteding/inkoop, klokkenluiders, of toezicht door ACM, RDI, SodM, NLA of AP op deze onderwerpen.
 B. "nee" als de publicatie duidelijk over een sector of doelgroep gaat die Cogas niet is (zie organisatiecontext), zoals: kernenergie, wind op zee, scheepvaart, schadeafhandeling Groningen, huurwoningen/energieprestatievergoeding van verhuurders, inkomensondersteuning of toeslagen voor burgers, landbouw, zorg, onderwijs, defensie, justitie, personenvervoer, begrotingswetten, benoemingen, of verdragen zonder verplichtingen voor bedrijven. Een trefwoordmatch alleen (bijv. "energie" in "energietoeslag") is GEEN reden voor ja.
 C. "onzeker" ALLEEN als A en B allebei niet passen en de metadata echt twee kanten op kan. Gebruik dit spaarzaam (richtlijn: hooguit 1 op de 5 publicaties).
+D. Twijfel je tussen "ja" en "onzeker": kies "ja" met impact "Laag". Twijfel je tussen "nee" en "onzeker": kies "nee". Dat de volledige tekst ontbreekt is GEEN reden voor "onzeker"; de beoordelaar leest de bron.
+Vaste gevallen: elke wijziging van het Besluit activiteiten leefomgeving (Bal), Besluit kwaliteit leefomgeving (Bkl), Omgevingsbesluit, Omgevingsregeling of bodemregelgeving is "ja" (impact "Laag", of hoger als de titel netten, leidingen, graven, emissies of energie noemt). Subsidie- en financieringsregelingen voor duurzame energie of warmte (SDE++, ISDE, warmtefonds e.d.) zijn "ja" met impact "Laag" (kans voor Cogas Duurzaam). Regels over radioapparatuur, telecom of omroep zonder link naar netbeheer zijn "nee".
 
 IMPACT (verplicht kiezen bij relevant "ja" of "onzeker"; "Onbekend" is dan NIET toegestaan)
 - "Kritiek": raakt een kernverplichting van netbeheer, veiligheid of vergunning en vraagt waarschijnlijk directe actie (bijv. nieuwe netcode, wijziging Energiewet-verplichting, nieuwe meld- of zorgplicht met korte termijn).
@@ -94,6 +96,8 @@ VOORBEELDEN (alleen ter illustratie van het oordeel)
 - "Kennisgeving beperking rotatiesnelheid windturbines op zee vanwege vogeltrek" -> nee, Laag (wind op zee; regel B).
 - "Besluit tot wijziging van het Besluit Tijdelijke wet Groningen" -> nee, Laag (schadeafhandeling Groningen; regel B).
 - "Besluit tijdstip inwerkingtreding wijziging Kernenergiewet" -> nee, Laag (regel B).
+- "Besluit tot wijziging van het Besluit activiteiten leefomgeving in verband met windturbines op land" -> ja, Laag, Milieu (vast geval; mogelijk relevant voor duurzame projecten).
+- "Regeling van de Minister van KGG tot wijziging van de Regeling SDE++" -> ja, Laag, Energie (vast geval).
 
 UITVOER
 Geef uitsluitend één JSON-object, zonder uitleg of markdown, exact met deze sleutels:
