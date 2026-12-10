@@ -344,6 +344,9 @@ def flow_daily(src, site, prompt_id):
     sel = {
         "key": f"@concat({ident}, '_v', string(coalesce({version}, 1)))",
         "id": f"@{ident}",
+        # Bijlagen (bijv. stb-2026-396-b3) horen bij het hoofdbesluit (stb-2026-396): één signaal per besluit.
+        "basisId": f"@if(and(startsWith(last(split({ident}, '-')), 'b'), isInt(substring(last(split({ident}, '-')), 1))), "
+                   f"substring({ident}, 0, lastIndexOf({ident}, '-')), {ident})",
         "versie": f"@int(coalesce({version}, 1))",
         "titel": f"@{meta}?['owmskern']?['title']",
         "type": f"@{pick(meta, ['owmskern', 'type'])}",
@@ -405,9 +408,9 @@ def flow_daily(src, site, prompt_id):
     sig = Seq()
     sig.add("Body_Signaal", compose({
         "__metadata": {"type": "@{body('Info_Signalen')?['ListItemEntityTypeFullName']}"},
-        "Title": f"SIG-@{{{I}?['key']}}",
+        "Title": f"SIG-@{{{I}?['basisId']}}_v@{{{I}?['versie']}}",
         "Onderwerp": f"@{{{I}?['titel']}}",
-        "PublicatieId": f"@{{{I}?['id']}}",
+        "PublicatieId": f"@{{{I}?['basisId']}}",
         "Bron": f"@{{{C}?['bronId']}}",
         "Documenttype": f"@{{take(concat({I}?['publicatieblad'], ' / ', {I}?['type']), 250)}}",
         "Publicatiedatum": f"@{{{I}?['beschikbaar']}}",
@@ -432,12 +435,12 @@ def flow_daily(src, site, prompt_id):
     sig.add("Maak_Signaal", sp("POST", f"_api/web/lists/GetByTitle('{L_SIGN}')/items", "@{outputs('Body_Signaal')}"))
     sig.add("Signalen_teller", incr("countSignals"))
     sig.add("Signaalregel", append("signalLines", {
-        "Signaal": f"SIG-@{{{I}?['key']}}", "Onderwerp": f"@{{take({I}?['titel'], 160)}}",
+        "Signaal": f"SIG-@{{{I}?['basisId']}}_v@{{{I}?['versie']}}", "Onderwerp": f"@{{take({I}?['titel'], 160)}}",
         "AI-impact": f"@{{{A}?['impact']}}", "AI-relevant": f"@{{{A}?['relevant']}}", "Bron": f"@{{{I}?['url']}}"}))
     sig.add("Body_Koppel", compose({
         "__metadata": {"type": "@{body('Info_Bronversies')?['ListItemEntityTypeFullName']}"},
         "AI_Oordeel": f"@{{{A}?['relevant']}} / @{{{A}?['impact']}}",
-        "SignaalId": f"SIG-@{{{I}?['key']}}"}))
+        "SignaalId": f"SIG-@{{{I}?['basisId']}}_v@{{{I}?['versie']}}"}))
     sig.add("Koppel_Bronversie", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items(@{{body('Maak_Bronversie')?['Id']}})",
                                     "@{outputs('Body_Koppel')}", H_MERGE))
 
@@ -448,17 +451,29 @@ def flow_daily(src, site, prompt_id):
     niet.add("Markeer_niet_relevant", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items(@{{body('Maak_Bronversie')?['Id']}})",
                                          "@{outputs('Body_Niet_relevant')}", H_MERGE))
 
-    match = Seq()
+    analyse = Seq()
     if prompt_id == PLACEHOLDER_PROMPT:
         # Zonder bestaande prompt weigert Power Automate de flow op te slaan ("missing required property
         # 'item'"), omdat het invoerschema van de prompt niet op te halen is. Daarom bevat de flow dan
         # helemaal geen AI-actie; opnieuw genereren met --prompt-id zet hem terug.
-        match.add("AI_budget_over", dict(ai_skip.actions["Zet_aiResult_limiet"]), after="")
+        analyse.add("AI_budget_over", dict(ai_skip.actions["Zet_aiResult_limiet"]), after="")
     else:
-        match.add("AI_budget_over", cond(
+        analyse.add("AI_budget_over", cond(
             f"@less(variables('aiCount'), {C}?['aiMaxPerRun'])", ai_ok, ai_skip), after="")
-    match.add("Is_relevant_volgens_AI", cond(f"@equals({A}?['relevant'], 'nee')", niet, sig),
-              after={"AI_budget_over": ["Succeeded", "Failed"]})
+    analyse.add("Is_relevant_volgens_AI", cond(f"@equals({A}?['relevant'], 'nee')", niet, sig),
+                after={"AI_budget_over": ["Succeeded", "Failed"]})
+
+    # Bestaat er al een signaal voor dit besluit (hoofdbesluit of eerdere bijlage)? Dan alleen koppelen.
+    bijlage = Seq()
+    bijlage.add("Body_Koppel_bestaand", compose({
+        "__metadata": {"type": "@{body('Info_Bronversies')?['ListItemEntityTypeFullName']}"},
+        "AI_Oordeel": "samengevoegd met bestaand signaal",
+        "SignaalId": "@{first(body('Get_Signaal_besluit')?['value'])?['Title']}"}), after="")
+    bijlage.add("Koppel_aan_bestaand_signaal", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items(@{{body('Maak_Bronversie')?['Id']}})",
+                                                  "@{outputs('Body_Koppel_bestaand')}", H_MERGE))
+    match = Seq()
+    match.add("Get_Signaal_besluit", sp("GET", f"_api/web/lists/GetByTitle('{L_SIGN}')/items?$filter=PublicatieId eq '@{{{I}?['basisId']}}'&$select=Id,Title&$top=1"), after="")
+    match.add("Nog_geen_signaal", cond("@equals(length(body('Get_Signaal_besluit')?['value']), 0)", analyse, bijlage))
 
     new = Seq()
     new.add("Nieuw_teller", incr("countNew"), after="")

@@ -1,13 +1,15 @@
 {
-  "relevant": "onzeker",
+  "relevant": "ja",
   "toepasselijkheid": "voorwaardelijk",
-  "impact": "Middel",
+  "impact": "Hoog",
   "domein": "Milieu",
   "wijzigingstype": "Gewijzigd",
-  "entiteiten": ["Coteq Netbeheer B.V."],
+  "entiteiten": [
+    "Coteq Netbeheer B.V."
+  ],
   "voorgestelde_verplichtingen": [],
   "samenvatting": "Verzamelbesluit dat het Mijnbouwbesluit en het Besluit gefluoreerde broeikasgassen en ozonlaagafbrekende stoffen wijzigt.",
-  "motivatie": "Feit: wijziging regels gefluoreerde broeikasgassen. Inschatting: kan SF6 in schakelinstallaties van de netbeheerder raken; volledige tekst nodig.",
+  "motivatie": "Regel A: wijziging regels gefluoreerde broeikasgassen raakt SF6 in schakelinstallaties van de netbeheerder. Omvang pas vast te stellen met de volledige tekst.",
   "betrouwbaarheid": "Middel",
   "juridisch_onderzoek_vereist": true
 }
