@@ -16,7 +16,7 @@ Ophalen met paging + retry + diagnostiek-check       fout = bronstatus FOUT + au
     ↓
 Dedup op publicatie-ID + versie                      lijst Cogas_Wetgeving_Bronversies (Title uniek)
     ↓
-Trefwoord-prefilter → AI Builder-prompt              prompt "CCM Relevantieanalyse", max 25/run
+Trefwoord-prefilter → AI Builder-prompt              prompt "CCM Relevantieanalyse", max 50/run
     ↓
 Signaal opslaan (status "Te beoordelen")             lijst Cogas_Wetgeving_Signalen, view "AI kritiek of hoog"
     ↓

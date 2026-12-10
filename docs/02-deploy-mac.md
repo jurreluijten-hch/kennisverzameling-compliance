@@ -80,7 +80,7 @@ Zolang het prompt-ID op `00000000-...` staat, slaat de flow de AI-stap over en m
 ## Stap 6. Dagelijkse en wekelijkse flow aanzetten en testen
 
 1. **CCM - 1 Dagelijkse bronmonitor**: *Turn on*, daarna *Run* (handmatig testen kan bij een Recurrence-trigger gewoon via *Run*).
-   - Eerste run: ~390 publicaties over 30 dagen, ~60 trefwoordmatches, maximaal 25 AI-aanroepen (instelbaar in `config/bron-koop-sru.json` > `aiMaxPerRun`). Duur: ca. 10-20 minuten.
+   - Eerste run: ~390 publicaties over 30 dagen, ~60 trefwoordmatches, maximaal 50 AI-aanroepen (instelbaar in `config/bron-koop-sru.json` > `aiMaxPerRun`). Duur: ca. 10-20 minuten.
    - Controleer: `Cogas_Wetgeving_Bronversies` gevuld, signalen in `Cogas_Wetgeving_Signalen` view *Te beoordelen*, bronrecord `BRON-KOOP-SRU` op status OK, regel in auditlog.
    - Draai direct nog een keer: er mogen **geen** nieuwe signalen of bronversies bijkomen (dedup-test).
 2. **CCM - 2 Wekelijkse rapportage**: *Turn on*, *Run*. Controleer in `Cogas_Compliance_Auditlog` de view *Weekrapportages*.

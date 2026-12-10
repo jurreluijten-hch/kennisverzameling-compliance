@@ -108,4 +108,4 @@ Geef uitsluitend één JSON-object, zonder uitleg of markdown, exact met deze sl
 - **Alleen metadata, geen volledige tekst.** Goedkoper (minder tokens/credits) en voldoende om te triëren. De beoordelaar opent de bron-URL. Volledige tekst (XML-manifestatie, staat in `Bronversies.XmlUrl`) is een logische vervolgstap.
 - **AI zet nooit `bevestigd`.** De flow dwingt dat ook af: zou het model het toch teruggeven, dan schrijft de flow `onbekend` weg.
 - **Prompt-injectie.** Titels komen van een officiële bron, maar worden toch als data behandeld (masterprompt-eis). Testcase TC-09 controleert dit.
-- **Kosten.** Alleen publicaties die de trefwoord-prefilter passeren gaan naar de AI, met een plafond per run (`aiMaxPerRun`, standaard 25). Bij live meting op 2026-12-08 gaven 30 dagen ~389 publicaties, waarvan ~58 met een trefwoordmatch.
+- **Kosten.** Alleen publicaties die de trefwoord-prefilter passeren gaan naar de AI, met een plafond per run (`aiMaxPerRun`, standaard 50). Bij live meting op 2026-12-08 gaven 30 dagen ~389 publicaties, waarvan ~58 met een trefwoordmatch.

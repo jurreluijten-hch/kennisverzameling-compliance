@@ -39,4 +39,4 @@ De actie is geschreven in het exportformaat van Run a prompt. Werkt dat in jouw 
 
 ## Kosten indicatie
 
-Live gemeten op 2026-12-08: 30 dagen = ~389 publicaties in de gefilterde selectie, waarvan ~58 met trefwoordmatch. Dagelijks dus ca. 2-4 AI-aanroepen. De eerste run is begrensd op 25 aanroepen (`aiMaxPerRun`). Het precieze creditverbruik per aanroep hangt af van model en tokens; bekijk het in het Power Platform-beheercentrum na de eerste runs.
+Live gemeten op 2026-12-08: 30 dagen = ~389 publicaties in de gefilterde selectie, waarvan ~58 met trefwoordmatch. Dagelijks dus ca. 2-4 AI-aanroepen. De eerste run is begrensd op 50 aanroepen (genoeg voor de hele terugkijkperiode) (`aiMaxPerRun`). Het precieze creditverbruik per aanroep hangt af van model en tokens; bekijk het in het Power Platform-beheercentrum na de eerste runs.

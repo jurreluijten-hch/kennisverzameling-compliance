@@ -6,7 +6,7 @@
   "lookbackDays": 30,
   "pageSize": 100,
   "maxPages": 20,
-  "aiMaxPerRun": 25,
+  "aiMaxPerRun": 50,
   "cqlFilter": "(w.publicatienaam==Staatsblad OR (w.publicatienaam==Staatscourant AND (dt.type==\"algemeen verbindend voorschrift (ministeriële regeling)\" OR dt.type==beleidsregel OR dt.type==\"ander besluit van algemene strekking\" OR dt.type==AMvB OR dt.type==Wet)))",
   "keywords": [
     "energie",
