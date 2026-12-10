@@ -315,7 +315,7 @@ def flow_daily(src, site, prompt_id):
         "if(equals(length(variables('records')), 0), concat('0 publicaties in ', string(" + C + "?['lookbackDays']), ' dagen: bron of query vermoedelijk defect. Dit is GEEN ''geen wijzigingen''.'), ''))))"),
         after={"Ophalen_SRU": ["Succeeded", "Failed", "TimedOut"]})
 
-    # ---- foutpad
+    # ---- foutpad (auditlog-titels zijn uniek in SharePoint: daarom altijd met tijd tot op de seconde)
     fail = Seq()
     fail.add("Body_Bron_Fout", compose({"__metadata": {"type": "@{body('Info_Bronnen')?['ListItemEntityTypeFullName']}"},
                                         "LaatsteRun": "@{utcNow()}", "LaatsteStatus": "FOUT",
@@ -325,7 +325,7 @@ def flow_daily(src, site, prompt_id):
                                     "@{outputs('Body_Bron_Fout')}", H_MERGE))
     fail.add("Body_Audit_Fout", compose({
         "__metadata": {"type": "@{body('Info_Auditlog')?['ListItemEntityTypeFullName']}"},
-        "Title": "Bronrun @{" + C + "?['bronId']} FOUT", "Tijdstip": "@{utcNow()}", "ActorType": "Flow",
+        "Title": "Bronrun @{" + C + "?['bronId']} FOUT @{formatDateTime(utcNow(), 'yyyy-MM-dd HH:mm:ss')}", "Tijdstip": "@{utcNow()}", "ActorType": "Flow",
         "Actor": "CCM - 1 Dagelijkse bronmonitor", "ObjectType": "Bronrun", "ObjectId": "@{" + C + "?['bronId']}",
         "Status": "FOUT", "Reden": "@{outputs('Compose_Ophaalfout')}", "Bronverwijzing": "@{outputs('Compose_CQL')}",
         "FlowRunId": RUN_ID,
@@ -541,7 +541,7 @@ def flow_daily(src, site, prompt_id):
                                 "@{outputs('Body_Bron_OK')}", H_MERGE))
     ok.add("Body_Audit_OK", compose({
         "__metadata": {"type": "@{body('Info_Auditlog')?['ListItemEntityTypeFullName']}"},
-        "Title": "Bronrun @{" + C + "?['bronId']} @{formatDateTime(utcNow(), 'yyyy-MM-dd')}",
+        "Title": "Bronrun @{" + C + "?['bronId']} @{formatDateTime(utcNow(), 'yyyy-MM-dd HH:mm:ss')}",
         "Tijdstip": "@{utcNow()}", "ActorType": "Flow", "Actor": "CCM - 1 Dagelijkse bronmonitor",
         "ObjectType": "Bronrun", "ObjectId": "@{" + C + "?['bronId']}",
         "Status": "@{if(greater(variables('aiFail'), 0), 'WAARSCHUWING', 'OK')}",
@@ -562,7 +562,7 @@ def flow_daily(src, site, prompt_id):
                                          "@{outputs('Body_Bron_Flowfout')}", H_MERGE))
     catch.add("Body_Audit_Flowfout", compose({
         "__metadata": {"type": "@{body('Info_Auditlog')?['ListItemEntityTypeFullName']}"},
-        "Title": "Bronrun @{" + C + "?['bronId']} FOUT (verwerking)", "Tijdstip": "@{utcNow()}", "ActorType": "Flow",
+        "Title": "Bronrun @{" + C + "?['bronId']} FOUT (verwerking) @{formatDateTime(utcNow(), 'yyyy-MM-dd HH:mm:ss')}", "Tijdstip": "@{utcNow()}", "ActorType": "Flow",
         "Actor": "CCM - 1 Dagelijkse bronmonitor", "ObjectType": "Bronrun", "ObjectId": "@{" + C + "?['bronId']}",
         "Status": "FOUT", "Reden": "Verwerking vastgelopen; dekking van vandaag onzeker. Start de flow opnieuw: verwerkte publicaties komen niet dubbel.",
         "FlowRunId": RUN_ID}), after={"Update_Bron_Flowfout": ["Succeeded", "Failed"]})
@@ -599,7 +599,7 @@ def flow_weekly(src, site):
     m.add("Info_Auditlog", sp("GET", f"_api/web/lists/GetByTitle('{L_AUDIT}')?$select=ListItemEntityTypeFullName"))
     m.add("Body_Audit", compose({
         "__metadata": {"type": "@{body('Info_Auditlog')?['ListItemEntityTypeFullName']}"},
-        "Title": "Weekoverzicht @{formatDateTime(utcNow(), 'yyyy-MM-dd')}", "Tijdstip": "@{utcNow()}",
+        "Title": "Weekoverzicht @{formatDateTime(utcNow(), 'yyyy-MM-dd HH:mm:ss')}", "Tijdstip": "@{utcNow()}",
         "ActorType": "Flow", "Actor": "CCM - 2 Wekelijkse rapportage", "ObjectType": "Rapportage", "ObjectId": "WEEK",
         "Status": "@{if(or(greater(length(body('Filter_Runs_niet_OK')), 0), less(length(body('Get_Runs_week')?['value']), 5)), 'WAARSCHUWING', 'OK')}",
         "NieuweWaarde": "Nieuwe signalen: @{length(body('Get_Signalen_week')?['value'])}; open te beoordelen: @{length(body('Get_Open')?['value'])} (waarvan AI kritiek/hoog: @{length(body('Filter_Open_kritiek_hoog'))}); beoordeeld deze week: @{length(body('Get_Beoordeeld_week')?['value'])}",
