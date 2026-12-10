@@ -130,7 +130,9 @@ def load_schema():
             "title": l["title"],
             "description": l["description"],
             "titleDisplayName": l["titleDisplayName"],
-            "fields": [{"name": f["name"], "schemaXml": field_xml(f)} for f in l["fields"]],
+            "fields": [{"name": f["name"], "schemaXml": field_xml(f),
+                        # 24 = interne naam + standaardweergave; 8 = alleen interne naam (veld niet in "Alle items")
+                        "options": 8 if f.get("hideInDefaultView") else 24} for f in l["fields"]],
             "views": [{"title": v["title"], "query": v["query"],
                        "fields": ["LinkTitle" if x == "Title" else x for x in v["fields"]]} for v in l["views"]],
             "seed": [seed_item(i, l["fields"]) for i in seeds.get(l["title"], [])],
@@ -164,7 +166,7 @@ def flow_setup(lists):
     fy.add("Body_veld", compose({"parameters": {
         "__metadata": {"type": "SP.XmlSchemaFieldCreationInformation"},
         "SchemaXml": "@{replace(items('Per_veld')?['schemaXml'], '__VERPLICHTINGEN_LIST_ID__', variables('VerplichtingenListId'))}",
-        "Options": 24}}), after="")
+        "Options": "@items('Per_veld')?['options']"}}), after="")
     fy.add("Maak_veld", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/fields/CreateFieldAsXml", "@{outputs('Body_veld')}"))
     fy.add("Log_veld", append("Log", f"Kolom aangemaakt: {LT}.@{{items('Per_veld')?['name']}}"))
     fv.add("Veld_bestaat_niet", cond("@equals(length(body('Get_veld')?['value']), 0)", fy, Seq()))
