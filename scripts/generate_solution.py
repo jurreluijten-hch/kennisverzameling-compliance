@@ -522,16 +522,17 @@ def flow_daily(src, site, prompt_id):
     new.add("Maak_Bronversie", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items", "@{outputs('Body_Bronversie')}"))
     new.add("Trefwoordmatch", cond("@greater(length(body('Filter_Trefwoorden')), 0)", match, Seq()))
 
-    dup = Seq()
-    dup.add("Dubbel_teller", incr("countDup"), after="")
-
-    per = Seq()
-    per.add("Get_Bestaand", sp("GET", f"_api/web/lists/GetByTitle('{L_VERS}')/items?$filter=Title eq '@{{{I}?['key']}}'&$select=Id"), after="")
-    per.add("Is_nieuw", cond("@equals(length(body('Get_Bestaand')?['value']), 0)", new, dup))
-
     ok = Seq()
     ok.add("Select_Normaliseer", {"type": "Select", "inputs": {"from": "@variables('records')", "select": sel}}, after="")
-    ok.add("Per_publicatie", foreach("@body('Select_Normaliseer')", per, concurrency=1))
+    # Ontdubbelen in één keer: haal de sleutels van de recentste bronversies op (ruim meer dan de terugkijkperiode
+    # oplevert) en verwerk alleen publicaties die er nog niet tussen staan. Eén aanroep per publicatie maakte
+    # een run van ~400 publicaties 20+ minuten lang.
+    ok.add("Get_Bestaande_sleutels", sp("GET", f"_api/web/lists/GetByTitle('{L_VERS}')/items?$select=Title&$orderby=Id desc&$top=5000"))
+    ok.add("Select_Sleutels", {"type": "Select", "inputs": {"from": "@body('Get_Bestaande_sleutels')?['value']", "select": "@item()?['Title']"}})
+    ok.add("Filter_Nieuw", {"type": "Query", "inputs": {"from": "@body('Select_Normaliseer')",
+                                                        "where": "@not(contains(body('Select_Sleutels'), item()?['key']))"}})
+    ok.add("Zet_countDup", set_var("countDup", "@sub(length(body('Select_Normaliseer')), length(body('Filter_Nieuw')))"))
+    ok.add("Per_publicatie", foreach("@body('Filter_Nieuw')", new, concurrency=1))
     ok.add("Body_Bron_OK", compose({
         "__metadata": {"type": "@{body('Info_Bronnen')?['ListItemEntityTypeFullName']}"},
         "LaatsteRun": "@{utcNow()}", "LaatsteSucces": "@{utcNow()}", "LaatsteStatus": "@{if(greater(variables('aiFail'), 0), 'WAARSCHUWING', 'OK')}",
