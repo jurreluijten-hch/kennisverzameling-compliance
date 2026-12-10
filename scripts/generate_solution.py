@@ -133,6 +133,7 @@ def load_schema():
             "fields": [{"name": f["name"], "schemaXml": field_xml(f),
                         # 24 = interne naam + standaardweergave; 8 = alleen interne naam (veld niet in "Alle items")
                         "options": 8 if f.get("hideInDefaultView") else 24} for f in l["fields"]],
+            "defaultViewFields": ["LinkTitle"] + [f["name"] for f in l["fields"] if not f.get("hideInDefaultView")],
             "views": [{"title": v["title"], "query": v["query"],
                        "fields": ["LinkTitle" if x == "Title" else x for x in v["fields"]]} for v in l["views"]],
             "seed": [seed_item(i, l["fields"]) for i in seeds.get(l["title"], [])],
@@ -171,19 +172,25 @@ def flow_setup(lists):
     fy.add("Log_veld", append("Log", f"Kolom aangemaakt: {LT}.@{{items('Per_veld')?['name']}}"))
     fv.add("Veld_bestaat_niet", cond("@equals(length(body('Get_veld')?['value']), 0)", fy, Seq()))
 
-    # -- per view
+    # -- per view (aanmaken als hij ontbreekt; kolommen en volgorde altijd gelijkzetten met config/lists.json)
+    VID = "first(body('Get_view_id')?['value'])?['Id']"
     vf = Seq()
-    vf.add("Voeg_viewkolom_toe", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/views(guid'@{{body('Maak_view')?['Id']}}')/ViewFields/AddViewField('@{{items('Per_viewkolom')}}')", ""), after="")
+    vf.add("Voeg_viewkolom_toe", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/views(guid'@{{{VID}}}')/ViewFields/AddViewField('@{{items('Per_viewkolom')}}')", ""), after="")
     vv = Seq()
     vv.add("Get_view", sp("GET", f"_api/web/lists/GetByTitle('{LT}')/views?$filter=Title eq '@{{items('Per_view')?['title']}}'&$select=Id"), after="")
     vy = Seq()
     vy.add("Body_view", compose({"__metadata": {"type": "SP.View"}, "Title": "@{items('Per_view')?['title']}",
                                  "ViewQuery": "@{items('Per_view')?['query']}", "RowLimit": 100, "PersonalView": False}), after="")
     vy.add("Maak_view", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/views", "@{outputs('Body_view')}"))
-    vy.add("Leeg_viewkolommen", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/views(guid'@{{body('Maak_view')?['Id']}}')/ViewFields/RemoveAllViewFields", ""))
-    vy.add("Per_viewkolom", foreach("@items('Per_view')?['fields']", vf))
     vy.add("Log_view", append("Log", f"View aangemaakt: {LT} / @{{items('Per_view')?['title']}}"))
     vv.add("View_bestaat_niet", cond("@equals(length(body('Get_view')?['value']), 0)", vy, Seq()))
+    vv.add("Get_view_id", sp("GET", f"_api/web/lists/GetByTitle('{LT}')/views?$filter=Title eq '@{{items('Per_view')?['title']}}'&$select=Id"))
+    vv.add("Leeg_viewkolommen", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/views(guid'@{{{VID}}}')/ViewFields/RemoveAllViewFields", ""))
+    vv.add("Per_viewkolom", foreach("@items('Per_view')?['fields']", vf))
+
+    # -- standaardweergave ("Alle items"): kolommen en volgorde uit config/lists.json
+    df = Seq()
+    df.add("Voeg_standaardkolom_toe", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/DefaultView/ViewFields/AddViewField('@{{items('Per_standaardkolom')}}')", ""), after="")
 
     # -- per seed-item
     sv = Seq()
@@ -213,6 +220,8 @@ def flow_setup(lists):
     lv.add("Titelkolom_uniek", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/fields/getbyinternalnameortitle('Title')",
                                   "{\"__metadata\":{\"type\":\"SP.Field\"},\"EnforceUniqueValues\":true}", H_MERGE))
     lv.add("Per_veld", foreach(f"@{L}?['fields']", fv))
+    lv.add("Leeg_standaardweergave", sp("POST", f"_api/web/lists/GetByTitle('{LT}')/DefaultView/ViewFields/RemoveAllViewFields", ""))
+    lv.add("Per_standaardkolom", foreach(f"@{L}?['defaultViewFields']", df))
     lv.add("Per_view", foreach(f"@{L}?['views']", vv))
     lv.add("Per_seed", foreach(f"@{L}?['seed']", sv))
 
