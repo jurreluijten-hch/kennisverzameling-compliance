@@ -460,8 +460,13 @@ def flow_daily(src, site, prompt_id):
     else:
         analyse.add("AI_budget_over", cond(
             f"@less(variables('aiCount'), {C}?['aiMaxPerRun'])", ai_ok, ai_skip), after="")
-    analyse.add("Is_relevant_volgens_AI", cond(f"@equals({A}?['relevant'], 'nee')", niet, sig),
-                after={"AI_budget_over": ["Succeeded", "Failed"]})
+    # Ook AI-"nee" wordt een signaal (view "AI: niet relevant (nalopen)"), zodat een mens het oordeel kan controleren.
+    for name, action in sig.actions.items():
+        if name == "Body_Signaal":
+            action["runAfter"] = {"AI_budget_over": ["Succeeded", "Failed"]}
+        analyse.actions[name] = action
+    analyse._last = sig.last
+    analyse.add("Is_relevant_volgens_AI", cond(f"@equals({A}?['relevant'], 'nee')", niet, Seq()))
 
     # Bestaat er al een signaal voor dit besluit (hoofdbesluit of eerdere bijlage)? Dan alleen koppelen.
     bijlage = Seq()
