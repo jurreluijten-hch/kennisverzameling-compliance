@@ -8,9 +8,9 @@ Licentie van de data: CC-0. Documentatie: *Handleiding SRU 2.0* op data.overheid
 
 - Endpoint: `https://repository.overheid.nl/sru`
 - Protocol: SRU 2.0, query in CQL, HTTP GET
-- Paging: `startRecord` (vanaf 1) en `maximumRecords` (max. 1000; wij gebruiken 100). De respons bevat `nextRecordPosition` zolang er meer is.
+- Eén aanroep met `maximumRecords=1000` (het maximum; ~460 resultaten per 30 dagen). Meldt KOOP meer resultaten dan er terugkomen, dan wordt de run FOUT (dekking onvolledig); verhoog dan `maxRecords` niet (max. is 1000) maar verkort `lookbackDays`.
 - Uitvoer: XML (standaard) of JSON via `httpAccept=application/json`. Wij gebruiken JSON.
-- Fair use: er is een fair-use-beleid, geen gepubliceerde rate-limit. Eén run per werkdag met ±4 pagina's is ruim binnen redelijk gebruik.
+- Fair use: er is een fair-use-beleid, geen gepubliceerde rate-limit. Eén aanroep per werkdag is ruim binnen redelijk gebruik.
 
 ## Geverifieerd op 2026-12-08 (live)
 

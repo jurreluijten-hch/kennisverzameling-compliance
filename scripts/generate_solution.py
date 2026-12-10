@@ -263,12 +263,37 @@ def pick(base, path, mode="first"):
     return f"{fn}({as_array(p)})?['$']"
 
 
+# Paden in een KOOP SRU-record (JSON), gebruikt in Select_Normaliseer.
+META = "item()?['recordData']?['gzd']?['originalData']?['meta']"
+ENR = "item()?['recordData']?['gzd']?['enrichedData']"
+IDENT = f"{META}?['owmskern']?['identifier']"
+VERSION = pick(META, ["owmsmantel", "hasVersion"], "last")
+
+
 def flow_daily(src, site, prompt_id):
+    """CCM - 1: haalt KOOP-publicaties op, legt nieuwe vast in Bronversies, laat trefwoordmatches door de AI
+    beoordelen en maakt er een signaal van. Opbouw (bewust eenvoudig gehouden voor beheer):
+
+      1. Voorbereiding  - instellingen, register voor de AI
+      2. Verwerking     - één scope: KOOP ophalen, ontdubbelen, per nieuwe publicatie vastleggen en beoordelen
+      3. Afronding      - draait ALTIJD: bronstatus en één auditregel (OK / WAARSCHUWING / FOUT)
+    """
     trig = {"Werkdagen_0800": {"type": "Recurrence", "recurrence": {
         "frequency": "Week", "interval": 1, "timeZone": "W. Europe Standard Time",
         "schedule": {"weekDays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "hours": ["8"], "minutes": [0]}}}}
 
+    # SharePoint-aanroepen met odata=nometadata: geen "__metadata"-type per lijst nodig.
+    HP = {"Accept": "application/json;odata=nometadata", "Content-Type": "application/json;odata=nometadata"}
+    HM = dict(HP, **{"IF-MATCH": "*", "X-HTTP-Method": "MERGE"})
+
+    def items(lst):
+        return f"_api/web/lists/GetByTitle('{lst}')/items"
+
     C = "outputs('Config')"
+    I = "items('Per_publicatie')"
+    A = "variables('aiResult')"
+
+    # ------------------------------------------------------------------ 1. voorbereiding
     m = Seq()
     m.add("Config", compose({
         "siteUrl": site,
@@ -276,109 +301,104 @@ def flow_daily(src, site, prompt_id):
         "bronId": src["bronId"],
         "endpoint": src["endpoint"],
         "lookbackDays": src["lookbackDays"],
-        "pageSize": src["pageSize"],
-        "maxPages": src["maxPages"],
+        "maxRecords": src["maxRecords"],
         "aiMaxPerRun": src["aiMaxPerRun"],
         "cqlFilter": src["cqlFilter"],
         "keywords": src["keywords"],
     }), after="")
-    for n, t, v in (("startRecord", "integer", 1), ("pageCount", "integer", 0), ("records", "array", []),
-                    ("fetchError", "string", ""), ("countNew", "integer", 0), ("countDup", "integer", 0),
-                    ("countSignals", "integer", 0), ("aiCount", "integer", 0), ("aiFail", "integer", 0),
-                    ("aiResult", "object", {}), ("signalLines", "array", [])):
+    for n, t, v in (("fetchError", "string", ""), ("opgehaald", "integer", 0), ("nieuw", "integer", 0),
+                    ("signalen", "integer", 0), ("aiCount", "integer", 0), ("aiFail", "integer", 0),
+                    ("aiResult", "object", {})):
         m.add(f"Init_{n}", init_var(n, t, v))
     m.add("Compose_Peildatum", compose(f"@formatDateTime(addDays(utcNow(), mul(-1, {C}?['lookbackDays'])), 'yyyy-MM-dd')"))
     m.add("Compose_CQL", compose(f"c.product-area==officielepublicaties AND dt.available>=@{{outputs('Compose_Peildatum')}} AND @{{{C}?['cqlFilter']}} sortBy dt.available /sort.descending"))
-    for lst, n in ((L_VERS, "Bronversies"), (L_SIGN, "Signalen"), (L_AUDIT, "Auditlog"), (L_BRON, "Bronnen")):
-        m.add(f"Info_{n}", sp("GET", f"_api/web/lists/GetByTitle('{lst}')?$select=ListItemEntityTypeFullName"))
-    m.add("Get_Bronrecord", sp("GET", f"_api/web/lists/GetByTitle('{L_BRON}')/items?$filter=Title eq '@{{{C}?['bronId']}}'&$select=Id"))
-    m.add("Get_Register", sp("GET", f"_api/web/lists/GetByTitle('{L_VERPL}')/items?$select=Title,Domein,Regeling&$orderby=Title&$top=1000"))
-    m.add("Select_Register", {"type": "Select", "inputs": {"from": "@body('Get_Register')?['value']",
-                                                          "select": "@concat(item()?['Title'], ' | ', item()?['Domein'], ' | ', item()?['Regeling'])"}})
-    m.add("Compose_Registeroverzicht", compose("@join(body('Select_Register'), decodeUriComponent('%0A'))"))
+    m.add("Get_Bronrecord", sp("GET", f"{items(L_BRON)}?$filter=Title eq '@{{{C}?['bronId']}}'&$select=Id,LaatsteSucces"))
 
-    # ---- ophalen met paging
-    R = "body('HTTP_SRU')?['searchRetrieveResponse']"
-    u = Seq()
-    u.add("Pagina_plus_1", incr("pageCount"), after="")
-    u.add("HTTP_SRU", {
+    # ------------------------------------------------------------------ 2. verwerking
+    v = Seq()
+    v.add("Get_Register", sp("GET", f"{items(L_VERPL)}?$select=Title,Domein,Regeling&$orderby=Title&$top=1000"), after="")
+    v.add("Select_Register", {"type": "Select", "inputs": {"from": "@body('Get_Register')?['value']",
+                                                          "select": "@concat(item()?['Title'], ' | ', item()?['Domein'], ' | ', item()?['Regeling'])"}})
+    v.add("Compose_Registeroverzicht", compose("@join(body('Select_Register'), decodeUriComponent('%0A'))"))
+
+    # KOOP in één aanroep (max. 1000; ~460 per 30 dagen). Meer resultaten dan opgehaald = FOUT (dekking onvolledig).
+    R = "body('HTTP_KOOP')?['searchRetrieveResponse']"
+    v.add("HTTP_KOOP", {
         "type": "Http",
         "inputs": {
             "method": "GET",
-            "uri": f"@{{{C}?['endpoint']}}?query=@{{encodeUriComponent(outputs('Compose_CQL'))}}&maximumRecords=@{{{C}?['pageSize']}}&startRecord=@{{variables('startRecord')}}&httpAccept=application/json",
+            "uri": f"@{{{C}?['endpoint']}}?query=@{{encodeUriComponent(outputs('Compose_CQL'))}}&maximumRecords=@{{{C}?['maxRecords']}}&startRecord=1&httpAccept=application/json",
             "retryPolicy": {"type": "exponential", "count": 4, "interval": "PT20S", "minimumInterval": "PT10S", "maximumInterval": "PT10M"},
         },
         "limit": {"timeout": "PT3M"},
     })
-    u.add("Fout_HTTP", set_var("fetchError", "SRU-aanroep mislukt na 4 retries (HTTP @{outputs('HTTP_SRU')?['statusCode']}) bij startRecord @{variables('startRecord')}."),
-          after={"HTTP_SRU": ["Failed", "TimedOut"]})
-    dy = Seq()
-    dy.add("Fout_Diagnostiek", set_var("fetchError", "SRU gaf een diagnostiek-melding (query ongeldig of bron defect): @{take(string(body('HTTP_SRU')), 800)}"), after="")
-    dn = Seq()
-    hy = Seq()
-    hy.add("Compose_PaginaRecords", compose("@" + as_array(R + "?['records']?['record']")), after="")
-    hy.add("Compose_Samengevoegd", compose("@union(variables('records'), outputs('Compose_PaginaRecords'))"))
-    hy.add("Zet_records", set_var("records", "@outputs('Compose_Samengevoegd')"))
-    hy.add("Zet_startRecord", set_var("startRecord", f"@int(coalesce({R}?['nextRecordPosition'], 0))"))
-    hn = Seq()
-    hn.add("Geen_records_meer", set_var("startRecord", 0), after="")
-    dn.add("Heeft_records", cond(f"@greater(int(coalesce({R}?['numberOfRecords'], 0)), 0)", hy, hn), after="")
-    u.add("Check_diagnostiek", cond(f"@or(contains(string(body('HTTP_SRU')), '\"diagnostic'), equals({R}, null))", dy, dn),
-          after={"HTTP_SRU": ["Succeeded"]})
-    m.add("Ophalen_SRU", {"type": "Until",
-                          "expression": f"@or(equals(variables('startRecord'), 0), not(empty(variables('fetchError'))), greaterOrEquals(variables('pageCount'), {C}?['maxPages']))",
-                          "limit": {"count": 60, "timeout": "PT1H"}, "actions": u.actions})
-    m.add("Compose_Ophaalfout", compose(
-        "@if(not(empty(variables('fetchError'))), variables('fetchError'), "
-        "if(not(equals(actions('Ophalen_SRU')?['status'], 'Succeeded')), concat('Ophaalstap eindigde met status ', actions('Ophalen_SRU')?['status']), "
-        "if(not(equals(variables('startRecord'), 0)), concat('Paginalimiet (', string(variables('pageCount')), ' pagina''s) bereikt: dekking onvolledig.'), "
-        "if(equals(length(variables('records')), 0), concat('0 publicaties in ', string(" + C + "?['lookbackDays']), ' dagen: bron of query vermoedelijk defect. Dit is GEEN ''geen wijzigingen''.'), ''))))"),
-        after={"Ophalen_SRU": ["Succeeded", "Failed", "TimedOut"]})
+    v.add("Compose_Records", compose("@" + as_array(R + "?['records']?['record']")),
+          after={"HTTP_KOOP": ["Succeeded", "Failed", "TimedOut"]})
+    v.add("Zet_opgehaald", set_var("opgehaald", "@length(outputs('Compose_Records'))"))
+    v.add("Zet_fetchError", set_var("fetchError",
+        "@{if(not(equals(actions('HTTP_KOOP')?['status'], 'Succeeded')), concat('KOOP niet bereikbaar na 4 pogingen (HTTP ', string(outputs('HTTP_KOOP')?['statusCode']), ').'), "
+        f"if(or(contains(string(body('HTTP_KOOP')), '\"diagnostic'), equals({R}, null)), concat('KOOP gaf een foutmelding: ', take(string(body('HTTP_KOOP')), 500)), "
+        "if(equals(variables('opgehaald'), 0), concat('0 publicaties in ', string(" + C + "?['lookbackDays']), ' dagen: bron of query vermoedelijk defect (dit is GEEN \"geen wijzigingen\").'), "
+        f"if(greater(int(coalesce({R}?['numberOfRecords'], 0)), variables('opgehaald')), concat('Meer dan ', string({C}?['maxRecords']), ' resultaten: dekking onvolledig, verkort lookbackDays in de configuratie.'), ''))))}}"))
 
-    # ---- foutpad (auditlog-titels zijn uniek in SharePoint: daarom altijd met tijd tot op de seconde)
-    fail = Seq()
-    fail.add("Body_Bron_Fout", compose({"__metadata": {"type": "@{body('Info_Bronnen')?['ListItemEntityTypeFullName']}"},
-                                        "LaatsteRun": "@{utcNow()}", "LaatsteStatus": "FOUT",
-                                        "LaatsteQuery": "@{outputs('Compose_CQL')}",
-                                        "Foutmelding": "@{outputs('Compose_Ophaalfout')}"}), after="")
-    fail.add("Update_Bron_Fout", sp("POST", f"_api/web/lists/GetByTitle('{L_BRON}')/items(@{{first(body('Get_Bronrecord')?['value'])?['Id']}})",
-                                    "@{outputs('Body_Bron_Fout')}", H_MERGE))
-    fail.add("Body_Audit_Fout", compose({
-        "__metadata": {"type": "@{body('Info_Auditlog')?['ListItemEntityTypeFullName']}"},
-        "Title": "Bronrun @{" + C + "?['bronId']} FOUT @{formatDateTime(utcNow(), 'yyyy-MM-dd HH:mm:ss')}", "Tijdstip": "@{utcNow()}", "ActorType": "Flow",
-        "Actor": "CCM - 1 Dagelijkse bronmonitor", "ObjectType": "Bronrun", "ObjectId": "@{" + C + "?['bronId']}",
-        "Status": "FOUT", "Reden": "@{outputs('Compose_Ophaalfout')}", "Bronverwijzing": "@{outputs('Compose_CQL')}",
-        "FlowRunId": RUN_ID,
-        "Details": "@{string(json(concat('{\"pages\":', string(variables('pageCount')), ',\"records\":', string(length(variables('records'))), '}')))}"},
-    ), after={"Update_Bron_Fout": ["Succeeded", "Failed"]})
-    fail.add("Schrijf_Audit_Fout", sp("POST", f"_api/web/lists/GetByTitle('{L_AUDIT}')/items", "@{outputs('Body_Audit_Fout')}"))
-    fail.add("Stop_met_fout", terminate("Failed", "Broncontrole mislukt; zie Cogas_Bronnen_Dekking en de auditlog (FOUT)."),
-             after={"Schrijf_Audit_Fout": ["Succeeded", "Failed"]})
-
-    # ---- verwerking per publicatie
-    I = "items('Per_publicatie')"
-    meta = "item()?['recordData']?['gzd']?['originalData']?['meta']"
-    enr = "item()?['recordData']?['gzd']?['enrichedData']"
-    version = pick(meta, ["owmsmantel", "hasVersion"], "last")
-    ident = f"{meta}?['owmskern']?['identifier']"
     sel = {
-        "key": f"@concat({ident}, '_v', string(coalesce({version}, 1)))",
-        "id": f"@{ident}",
+        "key": "@concat(" + IDENT + ", '_v', string(coalesce(" + VERSION + ", 1)))",
+        "id": "@" + IDENT,
         # Bijlagen (bijv. stb-2026-396-b3) horen bij het hoofdbesluit (stb-2026-396): één signaal per besluit.
-        "basisId": f"@if(and(startsWith(last(split({ident}, '-')), 'b'), isInt(substring(last(split({ident}, '-')), 1))), "
-                   f"substring({ident}, 0, lastIndexOf({ident}, '-')), {ident})",
-        "versie": f"@int(coalesce({version}, 1))",
-        "titel": f"@{meta}?['owmskern']?['title']",
-        "type": f"@{pick(meta, ['owmskern', 'type'])}",
-        "organisatie": f"@{pick(meta, ['owmskern', 'creator'])}",
-        "beschikbaar": f"@{meta}?['owmsmantel']?['available']",
-        "publicatieblad": f"@{meta}?['tpmeta']?['publicatienaam']",
-        "wijzigingWork": f"@{meta}?['tpmeta']?['datumTijdstipWijzigingWork']",
-        "subjects": f"@{meta}?['owmsmantel']?['subject']",
-        "url": f"@{enr}?['preferredUrl']",
-        "xmlUrl": f"@{enr}?['url']",
+        "basisId": f"@if(and(startsWith(last(split({IDENT}, '-')), 'b'), isInt(substring(last(split({IDENT}, '-')), 1))), "
+                   f"substring({IDENT}, 0, lastIndexOf({IDENT}, '-')), {IDENT})",
+        "versie": f"@int(coalesce({VERSION}, 1))",
+        "titel": f"@{META}?['owmskern']?['title']",
+        "type": f"@{pick(META, ['owmskern', 'type'])}",
+        "organisatie": f"@{pick(META, ['owmskern', 'creator'])}",
+        "beschikbaar": f"@{META}?['owmsmantel']?['available']",
+        "publicatieblad": f"@{META}?['tpmeta']?['publicatienaam']",
+        "wijzigingWork": f"@{META}?['tpmeta']?['datumTijdstipWijzigingWork']",
+        "subjects": f"@{META}?['owmsmantel']?['subject']",
+        "url": f"@{ENR}?['preferredUrl']",
+        "xmlUrl": f"@{ENR}?['url']",
     }
+    v.add("Select_Normaliseer", {"type": "Select", "inputs": {"from": "@outputs('Compose_Records')", "select": sel}})
+    # Ontdubbelen in één keer tegen de sleutels die al in Bronversies staan.
+    v.add("Get_Bestaande_sleutels", sp("GET", f"{items(L_VERS)}?$select=Title&$orderby=Id desc&$top=5000"))
+    v.add("Select_Sleutels", {"type": "Select", "inputs": {"from": "@body('Get_Bestaande_sleutels')?['value']", "select": "@item()?['Title']"}})
+    v.add("Filter_Nieuw", {"type": "Query", "inputs": {"from": "@body('Select_Normaliseer')",
+                                                        "where": "@not(contains(body('Select_Sleutels'), item()?['key']))"}})
+    v.add("Zet_nieuw", set_var("nieuw", "@length(body('Filter_Nieuw'))"))
 
+    # ---- per nieuwe publicatie
+    p = Seq()
+    p.add("Select_Onderwerpen", {"type": "Select", "inputs": {"from": "@" + as_array(I + "?['subjects']"), "select": "@item()?['$']"}}, after="")
+    p.add("Compose_Onderwerpen", compose("@{join(body('Select_Onderwerpen'), '; ')}"))
+    p.add("Filter_Trefwoorden", {"type": "Query", "inputs": {
+        "from": f"@{C}?['keywords']",
+        "where": f"@contains(toLower(concat({I}?['titel'], ' ', outputs('Compose_Onderwerpen'), ' ', {I}?['organisatie'], ' ', {I}?['type'])), toLower(item()))"}})
+    p.add("Compose_Trefwoorden", compose("@{join(body('Filter_Trefwoorden'), '; ')}"))
+    p.add("Body_Bronversie", compose({
+        "Title": f"@{{{I}?['key']}}",
+        "PublicatieId": f"@{{{I}?['id']}}",
+        "Versie": f"@{I}?['versie']",
+        "Titel": f"@{{{I}?['titel']}}",
+        "Publicatieblad": f"@{{{I}?['publicatieblad']}}",
+        "Documenttype": f"@{{take(string({I}?['type']), 250)}}",
+        "Organisatie": f"@{{take(string({I}?['organisatie']), 250)}}",
+        "Onderwerpen": "@{outputs('Compose_Onderwerpen')}",
+        "Publicatiedatum": f"@{{{I}?['beschikbaar']}}",
+        "WijzigingWork": f"@{{{I}?['wijzigingWork']}}",
+        "BronUrl": {"Url": f"@{{{I}?['url']}}", "Description": f"@{{{I}?['id']}}"},
+        "XmlUrl": {"Url": f"@{{{I}?['xmlUrl']}}", "Description": "XML"},
+        "Bron": f"@{{{C}?['bronId']}}",
+        "RunId": RUN_ID,
+        "Prefilter": "@{if(empty(body('Filter_Trefwoorden')), 'Geen match', 'Trefwoordmatch')}",
+        "Trefwoorden": "@{take(outputs('Compose_Trefwoorden'), 250)}",
+    }))
+    p.add("Maak_Bronversie", sp("POST", items(L_VERS), "@{outputs('Body_Bronversie')}", HP))
+    # Bestaat er al een signaal voor dit besluit (hoofdbesluit of eerdere bijlage)? Alleen nodig bij een match.
+    p.add("Get_Signaal_besluit", sp("GET", f"{items(L_SIGN)}?$filter=PublicatieId eq '@{{{I}?['basisId']}}'&$select=Title&$top=1"))
+    MATCH = "not(empty(body('Filter_Trefwoorden')))"
+    BESTAAND = "first(body('Get_Signaal_besluit')?['value'])?['Title']"
+
+    # -- match en nog geen signaal: AI-beoordeling en nieuw signaal
     ai_ok = Seq()
     ai_ok.add("AI_teller", incr("aiCount"), after="")
     ai_ok.add("AI_Relevantieanalyse", run_prompt(prompt_id, {
@@ -391,11 +411,12 @@ def flow_daily(src, site, prompt_id):
         "Trefwoorden": "@{outputs('Compose_Trefwoorden')}",
         "Registeroverzicht": "@{outputs('Compose_Registeroverzicht')}",
     }))
-    # Enige plek die de vorm van de AI-respons kent: pas dit aan als je de actie opnieuw toevoegt.
-    ai_ok.add("Compose_AI_Tekst", compose("@{coalesce(body('AI_Relevantieanalyse')?['responsev2']?['predictionOutput']?['text'], string(body('AI_Relevantieanalyse')?['responsev2']?['predictionOutput']?['structuredOutput']))}"))
-    ai_ok.add("Compose_AI_Json", compose("@json(trim(replace(replace(outputs('Compose_AI_Tekst'), '```json', ''), '```', '')))"))
+    # Enige plek die de vorm van de AI-respons kent.
+    RAW = "coalesce(body('AI_Relevantieanalyse')?['responsev2']?['predictionOutput']?['text'], string(body('AI_Relevantieanalyse')?['responsev2']?['predictionOutput']?['structuredOutput']))"
+    ai_ok.add("Compose_AI_Json", compose(f"@json(trim(replace(replace({RAW}, '```json', ''), '```', '')))"))
     J = "outputs('Compose_AI_Json')"
-    ai_ok.add("Compose_AI_Veilig", compose({
+    # Alleen toegestane waarden doorlaten: een onbekende keuzewaarde laat het opslaan in SharePoint mislukken.
+    ai_ok.add("Zet_aiResult", set_var("aiResult", {
         "status": "AI-voorstel",
         "relevant": f"@{{if(contains(createArray('ja','voorwaardelijk','onzeker','nee'), toLower(string({J}?['relevant']))), toLower(string({J}?['relevant'])), 'onzeker')}}",
         "impact": f"@{{if(contains(createArray('Kritiek','Hoog','Middel','Laag','Onbekend'), string({J}?['impact'])), string({J}?['impact']), 'Onbekend')}}",
@@ -406,34 +427,38 @@ def flow_daily(src, site, prompt_id):
         "samenvatting": f"@{{coalesce({J}?['samenvatting'], '')}}",
         "motivatie": f"@{{coalesce({J}?['motivatie'], '')}}",
         "onderzoek": f"@not(equals({J}?['juridisch_checken'], false))",
-        "ruw": "@{outputs('Compose_AI_Tekst')}",
+        "ruw": f"@{{{RAW}}}",
     }))
-    ai_ok.add("Zet_aiResult", set_var("aiResult", "@outputs('Compose_AI_Veilig')"))
-    ai_ok.add("AI_fout_teller", incr("aiFail"), after={"Compose_AI_Veilig": ["Failed", "Skipped", "TimedOut"]})
-    ai_ok.add("Zet_aiResult_fout", set_var("aiResult", {
-        "status": "AI mislukt - handmatig beoordelen", "relevant": "onzeker",
-        "impact": "Onbekend", "domein": "", "wijzigingstype": "", "entiteiten": "",
-        "verplichtingen": "", "samenvatting": "", "motivatie": "AI-analyse mislukt; beoordeel handmatig.",
-        "onderzoek": True, "ruw": "@{take(string(coalesce(body('AI_Relevantieanalyse'), outputs('Compose_AI_Tekst'), '')), 2000)}"}))
+    ai_ok.add("AI_mislukt", set_var("aiResult", {
+        "status": "AI mislukt - handmatig beoordelen", "relevant": "onzeker", "impact": "Onbekend",
+        "domein": "", "wijzigingstype": "", "entiteiten": "", "verplichtingen": "", "samenvatting": "",
+        "motivatie": "AI-analyse mislukt; beoordeel handmatig.", "onderzoek": True,
+        "ruw": "@{take(string(coalesce(body('AI_Relevantieanalyse'), '')), 2000)}"}),
+        after={"Zet_aiResult": ["Failed", "Skipped", "TimedOut"]})
+    ai_ok.add("AI_fout_teller", incr("aiFail"))
     ai_skip = Seq()
-    ai_skip.add("Zet_aiResult_limiet", set_var("aiResult", {
-        "status": "Niet geanalyseerd (AI-limiet)", "relevant": "onzeker",
-        "impact": "Onbekend", "domein": "", "wijzigingstype": "", "entiteiten": "",
-        "verplichtingen": "", "samenvatting": "", "motivatie": "AI-plafond per run bereikt of geen prompt-ID ingesteld.",
-        "onderzoek": True, "ruw": ""}), after="")
+    ai_skip.add("AI_limiet", set_var("aiResult", {
+        "status": "Niet geanalyseerd (AI-limiet)", "relevant": "onzeker", "impact": "Onbekend",
+        "domein": "", "wijzigingstype": "", "entiteiten": "", "verplichtingen": "", "samenvatting": "",
+        "motivatie": "AI-plafond per run bereikt of geen prompt-ID ingesteld.", "onderzoek": True, "ruw": ""}), after="")
 
-    A = "variables('aiResult')"
     sig = Seq()
+    if prompt_id == PLACEHOLDER_PROMPT:
+        # Zonder bestaande prompt weigert Power Automate de flow op te slaan; dan bevat de flow geen AI-actie.
+        sig.add("AI_binnen_plafond", dict(ai_skip.actions["AI_limiet"]), after="")
+    else:
+        sig.add("AI_binnen_plafond", cond(f"@less(variables('aiCount'), {C}?['aiMaxPerRun'])", ai_ok, ai_skip), after="")
+    SIG_ID = f"SIG-@{{{I}?['basisId']}}_v@{{{I}?['versie']}}"
+    # Ook AI-"nee" wordt een signaal (view "AI: niet relevant (nalopen)"), zodat een mens het oordeel controleert.
     sig.add("Body_Signaal", compose({
-        "__metadata": {"type": "@{body('Info_Signalen')?['ListItemEntityTypeFullName']}"},
-        "Title": f"SIG-@{{{I}?['basisId']}}_v@{{{I}?['versie']}}",
+        "Title": SIG_ID,
         "Onderwerp": f"@{{{I}?['titel']}}",
         "PublicatieId": f"@{{{I}?['basisId']}}",
         "Bron": f"@{{{C}?['bronId']}}",
         "Documenttype": f"@{{take(concat({I}?['publicatieblad'], ' / ', {I}?['type']), 250)}}",
         "Publicatiedatum": f"@{{{I}?['beschikbaar']}}",
         "Detectiedatum": "@{utcNow()}",
-        "BronUrl": {"__metadata": {"type": "SP.FieldUrlValue"}, "Url": f"@{{{I}?['url']}}", "Description": f"@{{{I}?['id']}}"},
+        "BronUrl": {"Url": f"@{{{I}?['url']}}", "Description": f"@{{{I}?['id']}}"},
         "AI_Relevant": f"@{{{A}?['relevant']}}",
         "AI_Impact": f"@{{{A}?['impact']}}",
         "AI_Domein": f"@{{{A}?['domein']}}",
@@ -447,146 +472,59 @@ def flow_daily(src, site, prompt_id):
         "AI_RuweOutput": f"@{{{A}?['ruw']}}",
         "Impact": "Onbekend",
         "Beoordelingsstatus": "Te beoordelen",
-    }), after="")
-    sig.add("Maak_Signaal", sp("POST", f"_api/web/lists/GetByTitle('{L_SIGN}')/items", "@{outputs('Body_Signaal')}"))
-    sig.add("Signalen_teller", incr("countSignals"))
-    sig.add("Signaalregel", append("signalLines", {
-        "Signaal": f"SIG-@{{{I}?['basisId']}}_v@{{{I}?['versie']}}", "Onderwerp": f"@{{take({I}?['titel'], 160)}}",
-        "AI-impact": f"@{{{A}?['impact']}}", "AI-relevant": f"@{{{A}?['relevant']}}", "Bron": f"@{{{I}?['url']}}"}))
-    sig.add("Body_Koppel", compose({
-        "__metadata": {"type": "@{body('Info_Bronversies')?['ListItemEntityTypeFullName']}"},
-        "AI_Oordeel": f"@{{{A}?['relevant']}} / @{{{A}?['impact']}}",
-        "SignaalId": f"SIG-@{{{I}?['basisId']}}_v@{{{I}?['versie']}}"}))
-    sig.add("Koppel_Bronversie", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items(@{{body('Maak_Bronversie')?['Id']}})",
-                                    "@{outputs('Body_Koppel')}", H_MERGE))
+    }), after={"AI_binnen_plafond": ["Succeeded", "Failed"]})
+    sig.add("Maak_Signaal", sp("POST", items(L_SIGN), "@{outputs('Body_Signaal')}", HP))
+    sig.add("Signalen_teller", incr("signalen"))
+    sig.add("Body_Koppel", compose({"AI_Oordeel": f"@{{{A}?['relevant']}} / @{{{A}?['impact']}}", "SignaalId": SIG_ID}))
+    sig.add("Koppel_Bronversie", sp("POST", f"{items(L_VERS)}(@{{body('Maak_Bronversie')?['Id']}})", "@{outputs('Body_Koppel')}", HM))
+    p.add("Nieuw_signaal_nodig", cond(f"@and({MATCH}, empty(body('Get_Signaal_besluit')?['value']))", sig))
 
-    niet = Seq()
-    niet.add("Body_Niet_relevant", compose({
-        "__metadata": {"type": "@{body('Info_Bronversies')?['ListItemEntityTypeFullName']}"},
-        "AI_Oordeel": f"nee: @{{take(string({A}?['motivatie']), 200)}}"}), after="")
-    niet.add("Markeer_niet_relevant", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items(@{{body('Maak_Bronversie')?['Id']}})",
-                                         "@{outputs('Body_Niet_relevant')}", H_MERGE))
+    # -- match en er is al een signaal voor dit besluit (bijv. een bijlage): alleen koppelen
+    bij = Seq()
+    bij.add("Body_Koppel_bestaand", compose({"AI_Oordeel": "samengevoegd met bestaand signaal", "SignaalId": f"@{{{BESTAAND}}}"}), after="")
+    bij.add("Koppel_aan_bestaand_signaal", sp("POST", f"{items(L_VERS)}(@{{body('Maak_Bronversie')?['Id']}})", "@{outputs('Body_Koppel_bestaand')}", HM))
+    p.add("Hoort_bij_bestaand_signaal", cond(f"@and({MATCH}, not(empty(body('Get_Signaal_besluit')?['value'])))", bij),
+          after={"Maak_Bronversie": ["Succeeded"], "Get_Signaal_besluit": ["Succeeded"]})
+    p.actions["Nieuw_signaal_nodig"]["runAfter"] = {"Get_Signaal_besluit": ["Succeeded"]}
 
-    analyse = Seq()
-    if prompt_id == PLACEHOLDER_PROMPT:
-        # Zonder bestaande prompt weigert Power Automate de flow op te slaan ("missing required property
-        # 'item'"), omdat het invoerschema van de prompt niet op te halen is. Daarom bevat de flow dan
-        # helemaal geen AI-actie; opnieuw genereren met --prompt-id zet hem terug.
-        analyse.add("AI_budget_over", dict(ai_skip.actions["Zet_aiResult_limiet"]), after="")
-    else:
-        analyse.add("AI_budget_over", cond(
-            f"@less(variables('aiCount'), {C}?['aiMaxPerRun'])", ai_ok, ai_skip), after="")
-    # Ook AI-"nee" wordt een signaal (view "AI: niet relevant (nalopen)"), zodat een mens het oordeel kan controleren.
-    for name, action in sig.actions.items():
-        if name == "Body_Signaal":
-            action["runAfter"] = {"AI_budget_over": ["Succeeded", "Failed"]}
-        analyse.actions[name] = action
-    analyse._last = sig.last
-    analyse.add("Is_relevant_volgens_AI", cond(f"@equals({A}?['relevant'], 'nee')", niet, Seq()))
+    v.add("Per_publicatie", foreach("@body('Filter_Nieuw')", p, concurrency=1))
+    m.add("Verwerking", scope(v))
 
-    # Bestaat er al een signaal voor dit besluit (hoofdbesluit of eerdere bijlage)? Dan alleen koppelen.
-    bijlage = Seq()
-    bijlage.add("Body_Koppel_bestaand", compose({
-        "__metadata": {"type": "@{body('Info_Bronversies')?['ListItemEntityTypeFullName']}"},
-        "AI_Oordeel": "samengevoegd met bestaand signaal",
-        "SignaalId": "@{first(body('Get_Signaal_besluit')?['value'])?['Title']}"}), after="")
-    bijlage.add("Koppel_aan_bestaand_signaal", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items(@{{body('Maak_Bronversie')?['Id']}})",
-                                                  "@{outputs('Body_Koppel_bestaand')}", H_MERGE))
-    # Is een ander deel van hetzelfde besluit al door de AI als niet relevant beoordeeld? Dan geen nieuwe AI-aanroep.
-    al_nee = Seq()
-    al_nee.add("Body_Zelfde_besluit_nee", compose({
-        "__metadata": {"type": "@{body('Info_Bronversies')?['ListItemEntityTypeFullName']}"},
-        "AI_Oordeel": "nee: zelfde besluit als @{first(body('Get_Besluit_nee')?['value'])?['Title']}"}), after="")
-    al_nee.add("Markeer_zelfde_besluit_nee", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items(@{{body('Maak_Bronversie')?['Id']}})",
-                                                "@{outputs('Body_Zelfde_besluit_nee')}", H_MERGE))
-    nieuw_besluit = Seq()
-    nieuw_besluit.add("Get_Besluit_nee", sp("GET", f"_api/web/lists/GetByTitle('{L_VERS}')/items?$filter=(startswith(Title, '@{{{I}?['basisId']}}_') or startswith(Title, '@{{{I}?['basisId']}}-b')) and startswith(AI_Oordeel, 'nee')&$select=Id,Title&$top=1"), after="")
-    nieuw_besluit.add("Besluit_nog_niet_afgewezen", cond("@equals(length(body('Get_Besluit_nee')?['value']), 0)", analyse, al_nee))
-    match = Seq()
-    match.add("Get_Signaal_besluit", sp("GET", f"_api/web/lists/GetByTitle('{L_SIGN}')/items?$filter=PublicatieId eq '@{{{I}?['basisId']}}'&$select=Id,Title&$top=1"), after="")
-    match.add("Nog_geen_signaal", cond("@equals(length(body('Get_Signaal_besluit')?['value']), 0)", nieuw_besluit, bijlage))
-
-    new = Seq()
-    new.add("Nieuw_teller", incr("countNew"), after="")
-    new.add("Select_Onderwerpen", {"type": "Select", "inputs": {
-        "from": "@" + as_array(I + "?['subjects']"),
-        "select": "@item()?['$']"}})
-    new.add("Compose_Onderwerpen", compose("@{join(body('Select_Onderwerpen'), '; ')}"))
-    new.add("Compose_Zoektekst", compose(f"@{{toLower(concat({I}?['titel'], ' ', outputs('Compose_Onderwerpen'), ' ', {I}?['organisatie'], ' ', {I}?['type']))}}"))
-    new.add("Filter_Trefwoorden", {"type": "Query", "inputs": {"from": f"@{C}?['keywords']",
-                                                               "where": "@contains(outputs('Compose_Zoektekst'), toLower(item()))"}})
-    new.add("Compose_Trefwoorden", compose("@{join(body('Filter_Trefwoorden'), '; ')}"))
-    new.add("Body_Bronversie", compose({
-        "__metadata": {"type": "@{body('Info_Bronversies')?['ListItemEntityTypeFullName']}"},
-        "Title": f"@{{{I}?['key']}}",
-        "PublicatieId": f"@{{{I}?['id']}}",
-        "Versie": f"@{I}?['versie']",
-        "Titel": f"@{{{I}?['titel']}}",
-        "Publicatieblad": f"@{{{I}?['publicatieblad']}}",
-        "Documenttype": f"@{{take(string({I}?['type']), 250)}}",
-        "Organisatie": f"@{{take(string({I}?['organisatie']), 250)}}",
-        "Onderwerpen": "@{outputs('Compose_Onderwerpen')}",
-        "Publicatiedatum": f"@{{{I}?['beschikbaar']}}",
-        "WijzigingWork": f"@{{{I}?['wijzigingWork']}}",
-        "BronUrl": {"__metadata": {"type": "SP.FieldUrlValue"}, "Url": f"@{{{I}?['url']}}", "Description": f"@{{{I}?['id']}}"},
-        "XmlUrl": {"__metadata": {"type": "SP.FieldUrlValue"}, "Url": f"@{{{I}?['xmlUrl']}}", "Description": "XML"},
-        "Bron": f"@{{{C}?['bronId']}}",
-        "RunId": RUN_ID,
-        "Prefilter": "@{if(greater(length(body('Filter_Trefwoorden')), 0), 'Trefwoordmatch', 'Geen match')}",
-        "Trefwoorden": "@{take(outputs('Compose_Trefwoorden'), 250)}",
-    }))
-    new.add("Maak_Bronversie", sp("POST", f"_api/web/lists/GetByTitle('{L_VERS}')/items", "@{outputs('Body_Bronversie')}"))
-    new.add("Trefwoordmatch", cond("@greater(length(body('Filter_Trefwoorden')), 0)", match, Seq()))
-
-    ok = Seq()
-    ok.add("Select_Normaliseer", {"type": "Select", "inputs": {"from": "@variables('records')", "select": sel}}, after="")
-    # Ontdubbelen in één keer: haal de sleutels van de recentste bronversies op (ruim meer dan de terugkijkperiode
-    # oplevert) en verwerk alleen publicaties die er nog niet tussen staan. Eén aanroep per publicatie maakte
-    # een run van ~400 publicaties 20+ minuten lang.
-    ok.add("Get_Bestaande_sleutels", sp("GET", f"_api/web/lists/GetByTitle('{L_VERS}')/items?$select=Title&$orderby=Id desc&$top=5000"))
-    ok.add("Select_Sleutels", {"type": "Select", "inputs": {"from": "@body('Get_Bestaande_sleutels')?['value']", "select": "@item()?['Title']"}})
-    ok.add("Filter_Nieuw", {"type": "Query", "inputs": {"from": "@body('Select_Normaliseer')",
-                                                        "where": "@not(contains(body('Select_Sleutels'), item()?['key']))"}})
-    ok.add("Zet_countDup", set_var("countDup", "@sub(length(body('Select_Normaliseer')), length(body('Filter_Nieuw')))"))
-    ok.add("Per_publicatie", foreach("@body('Filter_Nieuw')", new, concurrency=1))
-    ok.add("Body_Bron_OK", compose({
-        "__metadata": {"type": "@{body('Info_Bronnen')?['ListItemEntityTypeFullName']}"},
-        "LaatsteRun": "@{utcNow()}", "LaatsteSucces": "@{utcNow()}", "LaatsteStatus": "@{if(greater(variables('aiFail'), 0), 'WAARSCHUWING', 'OK')}",
-        "LaatsteQuery": "@{outputs('Compose_CQL')}", "AantalOpgehaald": "@length(variables('records'))",
-        "AantalNieuw": "@variables('countNew')", "AantalSignalen": "@variables('countSignals')", "Foutmelding": ""}))
-    ok.add("Update_Bron_OK", sp("POST", f"_api/web/lists/GetByTitle('{L_BRON}')/items(@{{first(body('Get_Bronrecord')?['value'])?['Id']}})",
-                                "@{outputs('Body_Bron_OK')}", H_MERGE))
-    ok.add("Body_Audit_OK", compose({
-        "__metadata": {"type": "@{body('Info_Auditlog')?['ListItemEntityTypeFullName']}"},
-        "Title": "Bronrun @{" + C + "?['bronId']} @{formatDateTime(utcNow(), 'yyyy-MM-dd HH:mm:ss')}",
+    # ------------------------------------------------------------------ 3. afronding (altijd)
+    fin = Seq()
+    fin.add("Compose_Status", compose(
+        "@{if(not(equals(actions('Verwerking')?['status'], 'Succeeded')), 'FOUT', "
+        "if(not(empty(variables('fetchError'))), 'FOUT', if(greater(variables('aiFail'), 0), 'WAARSCHUWING', 'OK')))}"),
+        after="")
+    fin.add("Compose_Melding", compose(
+        "@{if(not(empty(variables('fetchError'))), variables('fetchError'), "
+        "if(not(equals(actions('Verwerking')?['status'], 'Succeeded')), 'Verwerking vastgelopen; dekking van vandaag onzeker. Start de flow opnieuw: verwerkte publicaties komen niet dubbel.', "
+        "if(greater(variables('aiFail'), 0), concat(string(variables('aiFail')), ' AI-analyse(s) mislukt; die signalen staan op handmatig beoordelen.'), '')))}"))
+    OK = "equals(outputs('Compose_Status'), 'OK')"
+    fin.add("Body_Bron", compose({
+        "LaatsteRun": "@{utcNow()}",
+        "LaatsteSucces": "@if(equals(outputs('Compose_Status'), 'FOUT'), first(body('Get_Bronrecord')?['value'])?['LaatsteSucces'], utcNow())",
+        "LaatsteStatus": "@{outputs('Compose_Status')}",
+        "LaatsteQuery": "@{outputs('Compose_CQL')}",
+        "AantalOpgehaald": "@variables('opgehaald')", "AantalNieuw": "@variables('nieuw')", "AantalSignalen": "@variables('signalen')",
+        "Foutmelding": "@{outputs('Compose_Melding')}"}))
+    fin.add("Update_Bron", sp("POST", f"{items(L_BRON)}(@{{first(body('Get_Bronrecord')?['value'])?['Id']}})", "@{outputs('Body_Bron')}", HM))
+    # Auditlog-titels zijn uniek in SharePoint: daarom met tijd tot op de seconde.
+    fin.add("Body_Audit", compose({
+        "Title": "Bronrun @{" + C + "?['bronId']} @{outputs('Compose_Status')} @{formatDateTime(utcNow(), 'yyyy-MM-dd HH:mm:ss')}",
         "Tijdstip": "@{utcNow()}", "ActorType": "Flow", "Actor": "CCM - 1 Dagelijkse bronmonitor",
         "ObjectType": "Bronrun", "ObjectId": "@{" + C + "?['bronId']}",
-        "Status": "@{if(greater(variables('aiFail'), 0), 'WAARSCHUWING', 'OK')}",
-        "NieuweWaarde": "opgehaald=@{length(variables('records'))}; nieuw=@{variables('countNew')}; dubbel=@{variables('countDup')}; signalen=@{variables('countSignals')}; AI-calls=@{variables('aiCount')}; AI-fouten=@{variables('aiFail')}",
-        "Reden": "Periode @{outputs('Compose_Peildatum')} t/m @{formatDateTime(utcNow(), 'yyyy-MM-dd')} (overlap @{" + C + "?['lookbackDays']} dagen)",
+        "Status": "@{outputs('Compose_Status')}",
+        "NieuweWaarde": "opgehaald=@{variables('opgehaald')}; nieuw=@{variables('nieuw')}; dubbel=@{sub(variables('opgehaald'), variables('nieuw'))}; signalen=@{variables('signalen')}; AI-calls=@{variables('aiCount')}; AI-fouten=@{variables('aiFail')}",
+        "Reden": "@{if(" + OK + ", concat('Periode ', outputs('Compose_Peildatum'), ' t/m ', formatDateTime(utcNow(), 'yyyy-MM-dd')), outputs('Compose_Melding'))}",
         "Bronverwijzing": "@{outputs('Compose_CQL')}",
-        "FlowRunId": RUN_ID,
-        "Details": "@{string(variables('signalLines'))}"}))
-    ok.add("Schrijf_Audit_OK", sp("POST", f"_api/web/lists/GetByTitle('{L_AUDIT}')/items", "@{outputs('Body_Audit_OK')}"))
-
-    m.add("Ophalen_gelukt", cond("@empty(outputs('Compose_Ophaalfout'))", ok, fail))
-
-    catch = Seq()
-    catch.add("Body_Bron_Flowfout", compose({"__metadata": {"type": "@{body('Info_Bronnen')?['ListItemEntityTypeFullName']}"},
-                                             "LaatsteRun": "@{utcNow()}", "LaatsteStatus": "FOUT",
-                                             "Foutmelding": "Verwerking vastgelopen in run " + RUN_ID + "; dekking van vandaag onzeker. Opgehaald: @{length(variables('records'))}, nieuw verwerkt: @{variables('countNew')}."}), after="")
-    catch.add("Update_Bron_Flowfout", sp("POST", f"_api/web/lists/GetByTitle('{L_BRON}')/items(@{{first(body('Get_Bronrecord')?['value'])?['Id']}})",
-                                         "@{outputs('Body_Bron_Flowfout')}", H_MERGE))
-    catch.add("Body_Audit_Flowfout", compose({
-        "__metadata": {"type": "@{body('Info_Auditlog')?['ListItemEntityTypeFullName']}"},
-        "Title": "Bronrun @{" + C + "?['bronId']} FOUT (verwerking) @{formatDateTime(utcNow(), 'yyyy-MM-dd HH:mm:ss')}", "Tijdstip": "@{utcNow()}", "ActorType": "Flow",
-        "Actor": "CCM - 1 Dagelijkse bronmonitor", "ObjectType": "Bronrun", "ObjectId": "@{" + C + "?['bronId']}",
-        "Status": "FOUT", "Reden": "Verwerking vastgelopen; dekking van vandaag onzeker. Start de flow opnieuw: verwerkte publicaties komen niet dubbel.",
-        "FlowRunId": RUN_ID}), after={"Update_Bron_Flowfout": ["Succeeded", "Failed"]})
-    catch.add("Schrijf_Audit_Flowfout", sp("POST", f"_api/web/lists/GetByTitle('{L_AUDIT}')/items", "@{outputs('Body_Audit_Flowfout')}"))
-    catch.add("Stop_flowfout", terminate("Failed", "Verwerking mislukt; zie de auditlog (FOUT)."),
-              after={"Schrijf_Audit_Flowfout": ["Succeeded", "Failed"]})
-    m.add("Bij_onverwachte_fout", scope(catch), after={"Ophalen_gelukt": ["Failed", "TimedOut"]})
+        "FlowRunId": RUN_ID}), after={"Update_Bron": ["Succeeded", "Failed"]})
+    fin.add("Schrijf_Audit", sp("POST", items(L_AUDIT), "@{outputs('Body_Audit')}", HP))
+    stop = Seq()
+    stop.add("Stop_met_fout", terminate("Failed", "Bronrun mislukt; zie Cogas_Bronnen_Dekking en de auditlog (FOUT)."), after="")
+    fin.add("Bij_fout_run_mislukt", cond("@equals(outputs('Compose_Status'), 'FOUT')", stop),
+            after={"Schrijf_Audit": ["Succeeded", "Failed"]})
+    m.add("Afronding", scope(fin), after={"Verwerking": ["Succeeded", "Failed", "TimedOut", "Skipped"]})
 
     return flow_file(definition(trig, m.actions), {
         "shared_sharepointonline": CONN["shared_sharepointonline"],

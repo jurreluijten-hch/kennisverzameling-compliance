@@ -12,7 +12,7 @@ complianceverplichtingen, en wekelijks rapporteert.
 ```
 KOOP SRU 2.0 (repository.overheid.nl/sru)            officiële bron, live geverifieerd 2026-12-08
     ↓  werkdagen 08:00, 30 dagen terugkijk-overlap   flow CCM - 1 (HTTP, premium)
-Ophalen met paging + retry + diagnostiek-check       fout = bronstatus FOUT + auditregel, nooit "geen wijzigingen"
+Ophalen in één aanroep + retry + controles            fout = bronstatus FOUT + auditregel, nooit "geen wijzigingen"
     ↓
 Dedup op publicatie-ID + versie                      lijst Cogas_Wetgeving_Bronversies (Title uniek)
     ↓
@@ -36,7 +36,7 @@ Wekelijkse rapportage met dekking                    flow CCM - 2, vrijdag 15:00
 | `scripts/generate_solution.py` | Genereert de solution (3 flows + connection references) voor `pac` |
 | `scripts/validate.py` | Statische controle van de gegenereerde flows en XML |
 | `scripts/deploy.sh` | Alles in één: seed → genereren → valideren → `pac solution pack` → `pac solution import` |
-| `docs/` | Voorwaarden, deploy-stappen, prompt-inrichting, lijstschema's, testplan, bronbeschrijving |
+| `docs/` | Voorwaarden, deploy-stappen, prompt-inrichting, lijstschema's, testplan, bronbeschrijving, overdracht aan de beheerder (07) |
 
 Klantdata (Excel, masterprompt) en alles wat daaruit gegenereerd wordt (`input/`, `build/`) staan **niet** in git:
 deze repository is publiek. Zie `docs/01`.
