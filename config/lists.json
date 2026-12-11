@@ -1,0 +1,161 @@
+{
+  "_comment": "Bron van waarheid voor de vijf SharePoint-lijsten van de MVP. scripts/generate_solution.py zet dit om in de setup-flow; docs/04 beschrijft dezelfde lijsten voor handmatige aanleg. Interne kolomnamen zijn ASCII zonder spaties en mogen na aanleg niet meer wijzigen.",
+  "lists": [
+    {
+      "title": "Cogas_Compliance_Verplichtingen",
+      "description": "Masterregister complianceverplichtingen (startregister 25-11-2026; juridische toets nodig, naleving onbekend).",
+      "titleDisplayName": "Verplichting-ID",
+      "fields": [
+        {"name": "Domein", "displayName": "Domein", "type": "Choice", "fillIn": true, "choices": ["Energie", "Methaan", "Warmte", "Cybersecurity", "Weerbaarheid", "Arbo", "Ondergrond", "Milieu", "Privacy", "AI & data", "Fiscaal", "Governance", "Inkoop", "Overig"]},
+        {"name": "Regeling", "displayName": "Regeling", "type": "Text"},
+        {"name": "ArtikelGrondslag", "displayName": "Artikel / grondslag", "type": "Note"},
+        {"name": "Entiteit", "displayName": "Entiteit", "type": "Text"},
+        {"name": "Verplichting", "displayName": "Concrete verplichting / actie", "type": "Note"},
+        {"name": "Proces", "displayName": "Proces", "type": "Text"},
+        {"name": "VoorgesteldeEigenaar", "displayName": "Voorgestelde eigenaar", "type": "Text"},
+        {"name": "Toepasselijkheid", "displayName": "Toepasselijkheid", "type": "Text"},
+        {"name": "JuridischeStatus", "displayName": "Juridische status", "type": "Text"},
+        {"name": "Impact", "displayName": "Impact", "type": "Choice", "choices": ["Kritiek", "Hoog", "Middel", "Laag", "Onbekend"], "default": "Onbekend"},
+        {"name": "Frequentie", "displayName": "Frequentie", "type": "Text"},
+        {"name": "BewijsNaleving", "displayName": "Bewijs voor naleving", "type": "Note"},
+        {"name": "Nalevingsstatus", "displayName": "Nalevingsstatus", "type": "Choice", "choices": ["Naleving onbekend", "Voldoet (bewijs vastgelegd)", "Voldoet deels", "Voldoet niet", "Niet van toepassing (gemotiveerd)"], "default": "Naleving onbekend"},
+        {"name": "Reviewstatus", "displayName": "Reviewstatus", "type": "Choice", "choices": ["Juridische toets nodig", "In juridische toets", "Juridisch gevalideerd", "Vervallen"], "default": "Juridische toets nodig"},
+        {"name": "Toezichthouder", "displayName": "Toezichthouder", "type": "Text"},
+        {"name": "BronUrl", "displayName": "Officiele bron", "type": "URL"},
+        {"name": "LaatstGecontroleerd", "displayName": "Laatst gecontroleerd", "type": "DateOnly"},
+        {"name": "ValidatieOpmerking", "displayName": "Validatie-opmerking", "type": "Note"}
+      ],
+      "views": [
+        {"title": "Per domein", "query": "<GroupBy Collapse='FALSE'><FieldRef Name='Domein'/></GroupBy><OrderBy><FieldRef Name='Title'/></OrderBy>", "fields": ["Title", "Regeling", "Entiteit", "Impact", "Nalevingsstatus", "Reviewstatus", "VoorgesteldeEigenaar"]},
+        {"title": "Kritiek", "query": "<Where><Eq><FieldRef Name='Impact'/><Value Type='Choice'>Kritiek</Value></Eq></Where><OrderBy><FieldRef Name='Title'/></OrderBy>", "fields": ["Title", "Domein", "Regeling", "Entiteit", "Verplichting", "Reviewstatus", "VoorgesteldeEigenaar"]},
+        {"title": "Juridische toets nodig", "query": "<Where><Eq><FieldRef Name='Reviewstatus'/><Value Type='Choice'>Juridische toets nodig</Value></Eq></Where><OrderBy><FieldRef Name='Title'/></OrderBy>", "fields": ["Title", "Domein", "Regeling", "Impact", "VoorgesteldeEigenaar", "ValidatieOpmerking"]}
+      ]
+    },
+    {
+      "title": "Cogas_Wetgeving_Signalen",
+      "description": "Wetgevingssignalen: AI-voorstel plus menselijke beoordeling. Een AI-oordeel is nooit een juridisch oordeel.",
+      "titleDisplayName": "Signaal-ID",
+      "fields": [
+        {"name": "Onderwerp", "displayName": "Onderwerp", "type": "Note"},
+        {"name": "Bron", "displayName": "Bron", "type": "Text"},
+        {"name": "Documenttype", "displayName": "Documenttype", "type": "Text"},
+        {"name": "Publicatiedatum", "displayName": "Publicatiedatum", "type": "DateOnly"},
+        {"name": "Detectiedatum", "displayName": "Detectiedatum", "type": "DateTime"},
+        {"name": "BronUrl", "displayName": "Officiele bron", "type": "URL"},
+        {"name": "AI_Relevant", "displayName": "AI: relevantie", "type": "Choice", "choices": ["ja", "voorwaardelijk", "onzeker", "nee", "n.v.t."], "default": "n.v.t."},
+        {"name": "AI_Toepasselijkheid", "hideInDefaultView": true, "displayName": "AI: toepasselijkheid", "type": "Choice", "choices": ["voorwaardelijk", "onbekend", "niet relevant", "n.v.t."], "default": "n.v.t."},
+        {"name": "AI_Impact", "displayName": "AI: impact", "type": "Choice", "choices": ["Kritiek", "Hoog", "Middel", "Laag", "Onbekend", "n.v.t."], "default": "n.v.t."},
+        {"name": "AI_Domein", "displayName": "AI: domein", "type": "Text"},
+        {"name": "AI_Wijzigingstype", "displayName": "AI: wijzigingstype", "type": "Text"},
+        {"name": "AI_Entiteiten", "displayName": "AI: entiteiten", "type": "Note"},
+        {"name": "AI_Samenvatting", "displayName": "AI: samenvatting", "type": "Note"},
+        {"name": "AI_Motivatie", "displayName": "AI: motivatie", "type": "Note"},
+        {"name": "AI_VoorgesteldeVerplichtingen", "displayName": "AI: voorgestelde verplichtingen", "type": "Text"},
+        {"name": "AI_Betrouwbaarheid", "hideInDefaultView": true, "displayName": "AI: betrouwbaarheid", "type": "Choice", "choices": ["Hoog", "Middel", "Laag", "n.v.t."], "default": "n.v.t."},
+        {"name": "AI_JuridischOnderzoek", "displayName": "AI: twijfel / juridisch checken", "type": "Boolean", "default": "1"},
+        {"name": "AI_Status", "hideInDefaultView": true, "displayName": "AI-status", "type": "Choice", "choices": ["AI-voorstel", "AI mislukt - handmatig beoordelen", "Niet geanalyseerd (AI-limiet)", "Handmatig ingevoerd"], "default": "Handmatig ingevoerd"},
+        {"name": "Impact", "displayName": "Impact (beoordelaar)", "type": "Choice", "choices": ["Kritiek", "Hoog", "Middel", "Laag", "Onbekend"], "default": "Onbekend"},
+        {"name": "Beoordelingsstatus", "displayName": "Beoordelingsstatus", "type": "Choice", "choices": ["Te beoordelen", "In behandeling", "Beoordeeld - relevant", "Beoordeeld - niet relevant", "Juridisch onderzoek vereist"], "default": "Te beoordelen"},
+        {"name": "Regeling", "displayName": "Regeling", "type": "Text"},
+        {"name": "JuridischeStatus", "displayName": "Juridische status", "type": "Text"},
+        {"name": "Entiteit", "displayName": "Entiteit", "type": "Text"},
+        {"name": "Beoordelaar", "displayName": "Beoordelaar", "type": "User"},
+        {"name": "Beoordelingsdatum", "displayName": "Beoordelingsdatum", "type": "DateOnly"},
+        {"name": "Beoordelingstoelichting", "displayName": "Toelichting beoordelaar", "type": "Note"},
+        {"name": "GekoppeldeVerplichtingen", "displayName": "Gekoppelde verplichtingen", "type": "LookupMulti", "lookupList": "Cogas_Compliance_Verplichtingen", "showField": "Title"},
+        {"name": "Vervolgactie", "displayName": "Vervolgactie", "type": "Note"},
+        {"name": "Actiehouder", "displayName": "Actiehouder", "type": "Text"},
+        {"name": "Deadline", "displayName": "Deadline", "type": "DateOnly"},
+        {"name": "PublicatieId", "hideInDefaultView": true, "displayName": "Publicatie-ID", "type": "Text"},
+        {"name": "AI_RuweOutput", "hideInDefaultView": true, "displayName": "AI: ruwe output", "type": "Note"}
+      ],
+      "views": [
+        {"title": "Te beoordelen", "query": "<Where><And><Eq><FieldRef Name='Beoordelingsstatus'/><Value Type='Choice'>Te beoordelen</Value></Eq><Neq><FieldRef Name='AI_Relevant'/><Value Type='Choice'>nee</Value></Neq></And></Where><OrderBy><FieldRef Name='Detectiedatum' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Onderwerp", "Publicatiedatum", "BronUrl", "AI_Relevant", "AI_Impact", "AI_Samenvatting", "AI_VoorgesteldeVerplichtingen", "Beoordelingsstatus"]},
+        {"title": "AI: niet relevant (nalopen)", "query": "<Where><And><Eq><FieldRef Name='Beoordelingsstatus'/><Value Type='Choice'>Te beoordelen</Value></Eq><Eq><FieldRef Name='AI_Relevant'/><Value Type='Choice'>nee</Value></Eq></And></Where><OrderBy><FieldRef Name='Detectiedatum' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Onderwerp", "Publicatiedatum", "BronUrl", "AI_Motivatie", "Beoordelingsstatus"]},
+        {"title": "AI kritiek of hoog", "query": "<Where><And><Or><Eq><FieldRef Name='AI_Impact'/><Value Type='Choice'>Kritiek</Value></Eq><Eq><FieldRef Name='AI_Impact'/><Value Type='Choice'>Hoog</Value></Eq></Or><Neq><FieldRef Name='Beoordelingsstatus'/><Value Type='Choice'>Beoordeeld - niet relevant</Value></Neq></And></Where><OrderBy><FieldRef Name='Detectiedatum' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Onderwerp", "BronUrl", "AI_Impact", "AI_Motivatie", "Beoordelingsstatus", "Beoordelaar"]},
+        {"title": "Deze week", "query": "<Where><Geq><FieldRef Name='Created'/><Value Type='DateTime'><Today OffsetDays='-7'/></Value></Geq></Where><OrderBy><FieldRef Name='Created' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Onderwerp", "BronUrl", "AI_Relevant", "AI_Impact", "Beoordelingsstatus"]},
+        {"title": "Beoordeeld", "query": "<Where><Or><Eq><FieldRef Name='Beoordelingsstatus'/><Value Type='Choice'>Beoordeeld - relevant</Value></Eq><Eq><FieldRef Name='Beoordelingsstatus'/><Value Type='Choice'>Beoordeeld - niet relevant</Value></Eq></Or></Where><OrderBy><FieldRef Name='Beoordelingsdatum' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Onderwerp", "Impact", "Beoordelingsstatus", "Beoordelaar", "Beoordelingsdatum", "GekoppeldeVerplichtingen", "Actiehouder", "Deadline"]}
+      ]
+    },
+    {
+      "title": "Cogas_Wetgeving_Bronversies",
+      "description": "Onveranderlijke registratie van iedere opgehaalde publicatieversie (dedup-sleutel = publicatie-ID + versie).",
+      "titleDisplayName": "Versiesleutel",
+      "fields": [
+        {"name": "PublicatieId", "displayName": "Publicatie-ID", "type": "Text"},
+        {"name": "Versie", "displayName": "Versie", "type": "Number"},
+        {"name": "Titel", "displayName": "Titel", "type": "Note"},
+        {"name": "Publicatieblad", "displayName": "Publicatieblad", "type": "Text"},
+        {"name": "Documenttype", "displayName": "Documenttype", "type": "Text"},
+        {"name": "Organisatie", "displayName": "Organisatie", "type": "Text"},
+        {"name": "Onderwerpen", "displayName": "Onderwerpen", "type": "Note"},
+        {"name": "Publicatiedatum", "displayName": "Publicatiedatum", "type": "DateOnly"},
+        {"name": "WijzigingWork", "displayName": "Tijdstip wijziging (bron)", "type": "Text"},
+        {"name": "BronUrl", "displayName": "Officiele bron", "type": "URL"},
+        {"name": "XmlUrl", "displayName": "XML-manifestatie", "type": "URL"},
+        {"name": "Bron", "displayName": "Bron", "type": "Text"},
+        {"name": "RunId", "displayName": "Flow-run", "type": "Text"},
+        {"name": "Prefilter", "displayName": "Prefilter", "type": "Choice", "choices": ["Trefwoordmatch", "Geen match"]},
+        {"name": "Trefwoorden", "displayName": "Trefwoorden", "type": "Text"},
+        {"name": "AI_Oordeel", "displayName": "AI-oordeel", "type": "Text"},
+        {"name": "SignaalId", "displayName": "Signaal-ID", "type": "Text"}
+      ],
+      "views": [
+        {"title": "Recent", "query": "<OrderBy><FieldRef Name='Created' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Titel", "Publicatieblad", "Documenttype", "Publicatiedatum", "Prefilter", "AI_Oordeel", "SignaalId"]},
+        {"title": "AI niet relevant (steekproef)", "query": "<Where><Contains><FieldRef Name='AI_Oordeel'/><Value Type='Text'>nee</Value></Contains></Where><OrderBy><FieldRef Name='Created' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Titel", "Trefwoorden", "AI_Oordeel", "BronUrl"]}
+      ]
+    },
+    {
+      "title": "Cogas_Bronnen_Dekking",
+      "description": "Bronnenregister en dekking: welke bronnen bestaan, welke technisch zijn aangesloten en wanneer de laatste geslaagde controle was.",
+      "titleDisplayName": "Bron-ID",
+      "fields": [
+        {"name": "Bronnaam", "displayName": "Bron", "type": "Text"},
+        {"name": "Categorie", "displayName": "Categorie", "type": "Text"},
+        {"name": "BronUrl", "displayName": "URL", "type": "URL"},
+        {"name": "Frequentie", "displayName": "Frequentie", "type": "Text"},
+        {"name": "Eigenaar", "displayName": "Eigenaar", "type": "Text"},
+        {"name": "Implementatiestatus", "displayName": "Implementatiestatus", "type": "Choice", "fillIn": true, "choices": ["Technisch aangesloten (MVP)", "Niet technisch aangesloten", "Handmatig referentie"]},
+        {"name": "Controleontwerp", "displayName": "Controleontwerp", "type": "Note"},
+        {"name": "RisicoBijUitval", "displayName": "Risico bij uitval", "type": "Choice", "choices": ["Kritiek", "Hoog", "Middel", "Laag"]},
+        {"name": "LaatsteRun", "displayName": "Laatste run", "type": "DateTime"},
+        {"name": "LaatsteSucces", "displayName": "Laatst succesvol", "type": "DateTime"},
+        {"name": "LaatsteStatus", "displayName": "Laatste status", "type": "Choice", "choices": ["Nog niet gedraaid", "OK", "WAARSCHUWING", "FOUT"], "default": "Nog niet gedraaid"},
+        {"name": "LaatsteQuery", "displayName": "Exacte query laatste run", "type": "Note"},
+        {"name": "AantalOpgehaald", "displayName": "Aantal opgehaald", "type": "Number"},
+        {"name": "AantalNieuw", "displayName": "Aantal nieuw", "type": "Number"},
+        {"name": "AantalSignalen", "displayName": "Aantal signalen", "type": "Number"},
+        {"name": "Dekkingslabel", "displayName": "Dekkingslabel", "type": "Note"},
+        {"name": "Foutmelding", "displayName": "Foutmelding", "type": "Note"}
+      ],
+      "views": [
+        {"title": "Status", "query": "<OrderBy><FieldRef Name='Title'/></OrderBy>", "fields": ["Title", "Bronnaam", "Implementatiestatus", "LaatsteStatus", "LaatsteSucces", "AantalOpgehaald", "AantalNieuw", "AantalSignalen", "RisicoBijUitval"]},
+        {"title": "Bronstoringen", "query": "<Where><And><Eq><FieldRef Name='Implementatiestatus'/><Value Type='Choice'>Technisch aangesloten (MVP)</Value></Eq><Neq><FieldRef Name='LaatsteStatus'/><Value Type='Choice'>OK</Value></Neq></And></Where><OrderBy><FieldRef Name='Title'/></OrderBy>", "fields": ["Title", "Bronnaam", "LaatsteStatus", "LaatsteRun", "LaatsteSucces", "Foutmelding"]}
+      ]
+    },
+    {
+      "title": "Cogas_Compliance_Auditlog",
+      "description": "Auditlog: bronruns, AI-acties, setup en rapportages. Alleen flows schrijven hierin; gebruikers lezen.",
+      "titleDisplayName": "Gebeurtenis",
+      "fields": [
+        {"name": "Tijdstip", "displayName": "Tijdstip", "type": "DateTime"},
+        {"name": "ActorType", "displayName": "Actortype", "type": "Choice", "choices": ["Flow", "AI", "Mens"]},
+        {"name": "Actor", "displayName": "Actor", "type": "Text"},
+        {"name": "ObjectType", "displayName": "Objecttype", "type": "Choice", "choices": ["Bronrun", "Signaal", "Verplichting", "Setup", "Rapportage"]},
+        {"name": "ObjectId", "displayName": "Object-ID", "type": "Text"},
+        {"name": "Status", "displayName": "Status", "type": "Choice", "choices": ["OK", "WAARSCHUWING", "FOUT"]},
+        {"name": "OudeWaarde", "displayName": "Oude waarde", "type": "Note"},
+        {"name": "NieuweWaarde", "displayName": "Nieuwe waarde", "type": "Note"},
+        {"name": "Reden", "displayName": "Reden", "type": "Note"},
+        {"name": "Bronverwijzing", "displayName": "Bronverwijzing", "type": "Note"},
+        {"name": "FlowRunId", "displayName": "Flow-run", "type": "Text"},
+        {"name": "Details", "displayName": "Details (JSON)", "type": "Note"}
+      ],
+      "views": [
+        {"title": "Bronruns", "query": "<Where><Eq><FieldRef Name='ObjectType'/><Value Type='Choice'>Bronrun</Value></Eq></Where><OrderBy><FieldRef Name='Tijdstip' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Tijdstip", "Status", "ObjectId", "NieuweWaarde", "Reden"]},
+        {"title": "Weekrapportages", "query": "<Where><Eq><FieldRef Name='ObjectType'/><Value Type='Choice'>Rapportage</Value></Eq></Where><OrderBy><FieldRef Name='Tijdstip' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Tijdstip", "Status", "NieuweWaarde", "Reden"]},
+        {"title": "Fouten en waarschuwingen", "query": "<Where><Neq><FieldRef Name='Status'/><Value Type='Choice'>OK</Value></Neq></Where><OrderBy><FieldRef Name='Tijdstip' Ascending='FALSE'/></OrderBy>", "fields": ["Title", "Tijdstip", "ObjectType", "Status", "Reden", "FlowRunId"]}
+      ]
+    }
+  ]
+}
