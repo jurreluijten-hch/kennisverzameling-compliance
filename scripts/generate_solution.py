@@ -407,6 +407,9 @@ def flow_daily(src, site, prompt_id):
         "Documenttype": f"@{{{I}?['publicatieblad']}} / @{{{I}?['type']}}",
         "Organisatie": f"@{{{I}?['organisatie']}}",
         "Onderwerpen": "@{outputs('Compose_Onderwerpen')}",
+        # Publicatiedatum voegt weinig toe, maar AI Builder blijft hem als verplicht invoerveld eisen,
+        # ook nadat hij uit de prompt is gehaald (gezien 11-12-2026). Daarom blijft hij erin.
+        "Publicatiedatum": f"@{{{I}?['beschikbaar']}}",
         "BronUrl": f"@{{{I}?['url']}}",
         "Trefwoorden": "@{outputs('Compose_Trefwoorden')}",
         "Registeroverzicht": "@{outputs('Compose_Registeroverzicht')}",

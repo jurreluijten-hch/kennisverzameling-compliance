@@ -63,10 +63,9 @@ def main():
         cfg = json.loads(html.unescape(m.group(1)))
         if "prompt" not in cfg:
             return m.group(0)
+        # Invoervelden gelijkzetten met de prompttekst: ontbrekende toevoegen (als tekst), ongebruikte weghalen.
         have = {i["id"] for i in cfg["definitions"]["inputs"]}
-        missing = wanted - have
-        if missing:
-            raise SystemExit(f"Invoervelden ontbreken in de prompt: {sorted(missing)}")
+        cfg["definitions"]["inputs"] += [{"id": i, "text": i, "type": "text"} for i in sorted(wanted - have)]
         # Invoervelden die niet meer in de prompttekst staan, ook uit de definitie halen.
         cfg["definitions"]["inputs"] = [i for i in cfg["definitions"]["inputs"] if i["id"] in wanted]
         cfg["prompt"] = segs

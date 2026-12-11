@@ -24,6 +24,7 @@ De flow vult ze met deze namen. Wijzig je een naam, pas dan ook de flowactie `AI
 | `Documenttype` | publicatieblad + `dcterms:type` | Staatsblad / AMvB |
 | `Organisatie` | `dcterms:creator` | Ministerie van Economische Zaken en Klimaat |
 | `Onderwerpen` | `dcterms:subject` (samengevoegd) | Economie \| Overige economische sectoren; Natuur en milieu \| Lucht |
+| `Publicatiedatum` | `dcterms:available` | 2026-11-20 |
 | `BronUrl` | `gzd:preferredUrl` | https://zoek.officielebekendmakingen.nl/stb-2026-417.html |
 | `Trefwoorden` | trefwoorden waarop de prefilter matchte | gefluoreerde; mijnbouw |
 | `Registeroverzicht` | regels `ID \| Domein \| Regeling` uit de lijst Verplichtingen | CG-001 \| Energie \| Energiewet (…) |
@@ -47,6 +48,7 @@ Titel: {{Titel}}
 Documenttype: {{Documenttype}}
 Organisatie: {{Organisatie}}
 Onderwerpen: {{Onderwerpen}}
+Publicatiedatum: {{Publicatiedatum}}
 Officiele bron: {{BronUrl}}
 Prefilter-trefwoorden: {{Trefwoorden}}
 </publicatie>

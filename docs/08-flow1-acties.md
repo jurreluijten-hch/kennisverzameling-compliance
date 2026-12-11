@@ -42,7 +42,7 @@ Alle acties in de volgorde van de designer, met de naam zoals de designer hem to
   - **Nieuw signaal nodig** (als: trefwoordmatch én nog geen signaal):
     - **AI binnen plafond** (als: nog geen 50 AI-aanroepen deze run):
       - **AI teller**: telt deze AI-aanroep mee.
-      - **AI Relevantieanalyse**: stuurt titel, documenttype, organisatie, onderwerpen, link, gevonden trefwoorden en het register naar de AI-prompt.
+      - **AI Relevantieanalyse**: stuurt titel, documenttype, organisatie, onderwerpen, publicatiedatum, link, gevonden trefwoorden en het register naar de AI-prompt.
       - **Compose AI Json**: leest het AI-antwoord als JSON.
       - **Zet aiResult**: neemt het AI-oordeel over en vervangt ongeldige waarden door een veilige standaard.
       - **AI mislukt**: alleen als de AI faalde: zet "AI mislukt - handmatig beoordelen" en "juridisch checken" aan.
