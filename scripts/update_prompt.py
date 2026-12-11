@@ -67,6 +67,8 @@ def main():
         missing = wanted - have
         if missing:
             raise SystemExit(f"Invoervelden ontbreken in de prompt: {sorted(missing)}")
+        # Invoervelden die niet meer in de prompttekst staan, ook uit de definitie halen.
+        cfg["definitions"]["inputs"] = [i for i in cfg["definitions"]["inputs"] if i["id"] in wanted]
         cfg["prompt"] = segs
         cfg["definitions"]["output"]["jsonExamples"] = [example]
         # Het uitvoerschema moet dezelfde sleutels hebben als het voorbeeld, anders blijven oude velden gevraagd.

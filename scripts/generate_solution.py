@@ -372,7 +372,8 @@ def flow_daily(src, site, prompt_id):
     p.add("Compose_Onderwerpen", compose("@{join(body('Select_Onderwerpen'), '; ')}"))
     p.add("Filter_Trefwoorden", {"type": "Query", "inputs": {
         "from": f"@{C}?['keywords']",
-        "where": f"@contains(toLower(concat({I}?['titel'], ' ', outputs('Compose_Onderwerpen'), ' ', {I}?['organisatie'], ' ', {I}?['type'])), toLower(item()))"}})
+        # Alleen titel en onderwerpen: organisatie en documenttype gaven over 30 dagen geen enkele extra match.
+        "where": f"@contains(toLower(concat({I}?['titel'], ' ', outputs('Compose_Onderwerpen'))), toLower(item()))"}})
     p.add("Compose_Trefwoorden", compose("@{join(body('Filter_Trefwoorden'), '; ')}"))
     p.add("Body_Bronversie", compose({
         "Title": f"@{{{I}?['key']}}",
@@ -406,7 +407,6 @@ def flow_daily(src, site, prompt_id):
         "Documenttype": f"@{{{I}?['publicatieblad']}} / @{{{I}?['type']}}",
         "Organisatie": f"@{{{I}?['organisatie']}}",
         "Onderwerpen": "@{outputs('Compose_Onderwerpen')}",
-        "Publicatiedatum": f"@{{{I}?['beschikbaar']}}",
         "BronUrl": f"@{{{I}?['url']}}",
         "Trefwoorden": "@{outputs('Compose_Trefwoorden')}",
         "Registeroverzicht": "@{outputs('Compose_Registeroverzicht')}",
